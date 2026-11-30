@@ -10,8 +10,9 @@ we want everyone to feel welcome.
 Read the [README](README.md) and the
 [documentation](https://cotorra.readthedocs.io). The
 [MIMIC-IV demo](docs/recipes/mimic-iv-demo.md) is the quickest way to see what
-each stage does, and [CLAUDE.md](CLAUDE.md) maps the codebase's architecture and
-conventions for human contributors and coding agents alike. Cotorra trains on the
+each stage does, and [AGENTS.md](AGENTS.md) maps the codebase's architecture and
+conventions for human contributors and coding agents alike
+([CLAUDE.md](CLAUDE.md) is its copy for Claude Code). Cotorra trains on the
 tokenized timelines that [Cocoa](https://github.com/bbj-lab/cocoa) produces, so a
 problem with how your data was collated or tokenized may belong there instead.
 
@@ -91,8 +92,8 @@ As you work:
 - **Stay backward compatible** with the releases on PyPI. A config that worked
   with a released version must keep working, with the same output, without any
   key you add, and older saved models must load and behave as before. Give each
-  new feature or key a fallback to the old behavior, and test it. The
-  "Configuration model" section of [CLAUDE.md](CLAUDE.md) has the details.
+  new feature or key a fallback to the old behavior, and test it. The Conventions
+  section of [AGENTS.md](AGENTS.md) has the details.
 - **Update the docs** to match: the [user guide](docs/guide/) (which documents
   every config key), the [CLI reference](docs/api/cli.md) (every flag: paste a
   changed command's `COLUMNS=75 cotorra <command> --help` into its block), the

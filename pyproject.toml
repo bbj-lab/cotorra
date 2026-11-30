@@ -77,6 +77,28 @@
     build-backend = "setuptools.build_meta"
     requires      = [ "setuptools>=77", "wheel" ]
 
+# read by pytest-cov, which ci installs on its own to report coverage to codecov
+[tool.coverage.run]
+    branch = true
+    source = [ "cotorra" ]
+
+[tool.coverage.report]
+    # dev scratch harnesses, not code under test
+    exclude_also = [ 'if __name__ == "__main__":' ]
+
+[tool.pytest.ini_options]
+    addopts = [
+        "--import-mode=importlib",
+        "--strict-config",
+        "--strict-markers",
+    ]
+    log_level = "INFO"
+    markers = [
+        "slow: exercises a real (tiny) training loop; deselect with -m 'not slow'",
+    ]
+    pythonpath = [ "src", "tests" ]
+    testpaths = [ "tests" ]
+
 [tool.ruff]
     extend-exclude = [ "*.md" ]
     line-length    = 88
@@ -105,24 +127,8 @@
     [tool.setuptools.package-data]
         "cotorra.config" = [ "*.yaml" ]
 
-[tool.pytest.ini_options]
-    addopts = [
-        "--import-mode=importlib",
-        "--strict-config",
-        "--strict-markers",
-    ]
-    log_level = "INFO"
-    markers = [
-        "slow: exercises a real (tiny) training loop; deselect with -m 'not slow'",
-    ]
-    pythonpath = [ "src", "tests" ]
-    testpaths = [ "tests" ]
+[tool.tombi.extensions."tombi-toml/pyproject".lint.rules]
+    invalid-email-display-name = "off"
 
-# read by pytest-cov, which ci installs on its own to report coverage to codecov
-[tool.coverage.run]
-    branch = true
-    source = [ "cotorra" ]
-
-[tool.coverage.report]
-    # dev scratch harnesses, not code under test
-    exclude_also = [ 'if __name__ == "__main__":' ]
+[tool.tombi.schema]
+    enabled = false
