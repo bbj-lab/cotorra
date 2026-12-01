@@ -87,8 +87,12 @@ cotorra --version                   # cotorra, deps, python, cuda, gpu
 
 ruff format . && ruff check . --fix  # before committing; CI doesn't
 pytest [-m "not slow"]               # "not slow" skips the tiny training loops
-zensical build [--strict]            # docs; --strict fails on broken links
+pytest --cov                         # coverage as in CI (pip install pytest-cov)
+zensical build [--strict]            # docs; --strict fails on a broken link or anchor
 zensical serve --dev-addr 127.0.0.1:8001
+
+# JOSS paper draft → joss-submission/paper.pdf (CI: .github/workflows/draft-pdf.yml)
+(cd joss-submission && docker run --rm --volume $PWD:/data --user $(id -u):$(id -g) --env JOURNAL=joss openjournals/inara)
 
 # Release: bump pyproject.toml `version`, commit, push a signed tag
 git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
@@ -106,6 +110,12 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   add or update a pytest case first; run the suite locally before committing.
 - `pythonpath` puts `src` ahead of site-packages so tests always exercise the
   working tree; don't drop it.
+- Pass console output through `click.unstyle` before substring checks: typer
+  styles help and errors when `GITHUB_ACTIONS` is set, and rich styles everything
+  under `FORCE_COLOR` or `PY_COLORS`, so raw checks fail in CI.
+- Known bugs not yet fixed are pinned by passing tests that assert today's
+  behavior, marked `BUG (current behaviour asserted):` or `BUG:`. Grep `tests/`
+  for them before reporting a bug, and flip the pinned test when you fix one.
 - CI ([tests.yml](.github/workflows/tests.yml)) runs on push, PR, and weekly:
   Python 3.11–3.14, plus 3.11 with every dependency at its floor. It doesn't run
   ruff, and installs CPU torch only (no CUDA, MPS, or `[gen]`). Pushes and PRs
@@ -113,8 +123,8 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   [draft-pdf.yml](.github/workflows/draft-pdf.yml) builds the paper instead.
 - Keep the matrix in step with `requires-python` (which stops short of 3.15: no
   torch wheels, and the CPU index's segfaults loading a model), and raise a floor
-  when code needs a newer dependency. The darwin-only torch 2.8 floor is for MPS;
-  Linux's lowest job gets 2.6.
+  when code needs a newer dependency or the lowest job fails. The darwin-only
+  torch 2.8 floor is for MPS; Linux's lowest job gets 2.6.
 - Coverage goes to [Codecov](https://app.codecov.io/gh/bbj-lab/cotorra) by OIDC
   (no token) and is informational only: don't add a threshold or make the upload
   required, and keep `after_n_builds` in [codecov.yml](codecov.yml) equal to the
@@ -181,7 +191,8 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
     - `tokenizer.yaml`: a `lookup:` map including `BOS` and `EOS`. Read it with
       `load_yaml` ([configurable.py](src/cotorra/configurable.py)), never a bare
       `OmegaConf.load`, which from omegaconf 2.4 refuses any real vocabulary
-      (over 10,000 nodes).
+      (over 10,000 nodes; each word takes four). Tests padded by `pad_vocabulary`
+      hold readers to it.
     - `{train,tuning,held_out}_for_inference.parquet`: `tokens_past`, optional
       `subject_id` and `s_elapsed_past`, `<TOKEN>_past`/`<TOKEN>_future` labels.
       `Loader` keeps only the context (`subject_id`, `tokens_past` as
@@ -239,7 +250,10 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   `skip-magic-trailing-comma`, lint `E,F,I`, first-party `cocoa` and `cotorra`).
   Markdown, YAML, TOML, and JSON go through prettier (`proseWrap: always`, width
   81, 100 for YAML, 4-space tabs in Markdown) and taplo
-  ([.prettierrc.toml](.prettierrc.toml), [.taplo.toml](.taplo.toml)).
+  ([.prettierrc.toml](.prettierrc.toml), [.taplo.toml](.taplo.toml)). Prettier
+  would merge a callout's `> [!TYPE] title` line into the text below, so wrap
+  callouts in `<!-- prettier-ignore-start -->` and
+  `<!-- prettier-ignore-end -->`.
 - **`import torch as t`**, never `import torch`.
 - Files open with `#!/usr/bin/env python3` and a short lowercase module
   docstring; method docstrings are terse and lowercase.
@@ -255,15 +269,17 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   `rich.print`/`Console` for spinners and `✓ …completed` summaries, as a new
   command should.
 - **Configs stay backward compatible with what's on PyPI**: an old config missing
-  a newer key must run exactly as before. This covers released code only (check
-  with `git merge-base --is-ancestor <commit> <latest tag>`); unreleased behavior
-  can change freely. Since nothing fills in a missing key, the code's fallback
-  decides:
+  a newer key must run exactly as before. This covers released code only;
+  unreleased behavior can change freely. `pip index versions cotorra` lists the
+  releases, `git grep <key> v<version> -- src/` shows whether one had a key, and
+  `git merge-base --is-ancestor <commit> v<version>` whether it had a commit.
+  Since nothing fills in a missing key, the code's fallback decides:
     - a new feature stays off when its block is absent;
     - a new key in an existing block falls back to the old behavior:
       `(self.cfg.block or {}).get("key", <old value>)` (an empty block parses to
       `None`);
-    - existing keys keep their meaning and default; optional keys stay optional;
+    - existing keys keep their name, meaning, and default (a key that has to
+      change keeps accepting its old spelling); optional keys stay optional;
     - a new block in a packaged YAML ships commented out;
     - new fields in saved model configs (`CotorraConfig`, head options) default
       to the old behavior, so older checkpoints load and behave as before;
@@ -285,8 +301,9 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   to PyPI and TestPyPI in parallel by trusted publishing (OIDC), with Sigstore
   attestations. It fails unless the tag is `v` + `version`, points at the built
   commit, and is signed (`git tag -s`) with the release key pinned in
-  `RELEASE_KEY`. PyPI refuses direct URL requirements (`name @ git+…`), even in
-  extras, so keep every requirement to a package on PyPI.
+  `RELEASE_KEY`. Never build and upload by hand. PyPI refuses direct URL
+  requirements (`name @ git+…`), even in extras, so keep every requirement to a
+  package on PyPI.
 - **Keep docs in sync when behavior changes**: the user guide
   ([docs/guide/](docs/guide/), which documents every config key, with scoring its
   own section, [docs/guide/scoring/](docs/guide/scoring/)), the recipes
@@ -296,12 +313,11 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   [README.md](README.md), and the shipped configs.
     - [docs/index.md](docs/index.md) includes the README's `intro`, `install`,
       and `references` sections (between `<!-- --8<-- [start:<name>] -->` and
-      `[end:<name>]` markers; a missing marker fails the build). The rest of the
-      README links into the docs absolutely
+      `[end:<name>]` markers; a missing marker fails the build). The README is
+      the PyPI description, so the rest of it links into the docs absolutely
       (`https://cotorra.readthedocs.io/latest/…`).
     - Recipes each have a `nav` entry and link the guide relatively
-      (`../guide/<page>.md`); top-level `recipes/` holds only forwarding notes
-      for old links. The end-to-end dev workflow is in
+      (`../guide/<page>.md`). The end-to-end dev workflow is in
       [development-workflow.md](docs/recipes/development-workflow.md).
     - Rerun [mimic-iv-demo.md](docs/recipes/mimic-iv-demo.md), which quotes its
       outputs (parameter count, losses, AUCs, timings, warnings), after changing
@@ -314,12 +330,15 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
 ## Gotchas
 
 - Never commit `data-raw/`, `processed/`, `output/`, or `wandb/` (real patient
-  data and models trained on it). `processed` is a symlink to
-  `../cocoa/processed`; `.venv/`, `dist/`, `build/`, and `site/` are generated.
+  data and models trained on it). Nor put any of it in an issue, a pull request,
+  or a screenshot. `processed` is a symlink to `../cocoa/processed`; `.venv/`,
+  `dist/`, `build/`, and `site/` are generated.
 - Editing a shipped `src/cotorra/config/*.yaml` changes every user's defaults;
   usually pass a separate config with `-t`, `-e`, or `-s` instead.
-- **Install needs the PyTorch index** (the two-index `pip install` above); a
-  plain `pip install cotorra` resolves torch wrongly.
+- **Install with pip, from the PyTorch index** (the two-index `pip install`
+  above); a plain `pip install cotorra` resolves torch wrongly. The repo keeps no
+  `uv.lock`, so don't run `uv lock`, `uv sync`, `uv run`, or `uv add`, which make
+  one; `uv sync` also strips `.venv` of packages the lock lacks.
 - **`generative-score` needs `[gen]`**, which holds just sglang. quick-sco-re, a
   base dependency, imports sglang only in `create_engine`, and
   `test_neither_the_cli_nor_the_scorer_imports_sglang` keeps cotorra from
