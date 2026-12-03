@@ -292,13 +292,13 @@ def test_a_row_is_read_at_its_last_token_whatever_pad_id_the_model_has(extractor
 
 def test_collate_fn_truncation_keeps_the_oldest_tokens(extractor):
     """
-    `collate_fn` slices `x[:max_len]`, so an over-long prompt loses its most
-    *recent* tokens -- the opposite of `GenerativeScorer`, whose
-    `prompt_overflow: truncate_left` keeps the last `max_len`. Because
-    `extract_final` pools at the last surviving token, a subject whose history
-    exceeds `extract.max_len` gets features describing the start of their
-    timeline rather than the prediction time. Pinned rather than fixed:
-    changing it changes every feature table cotorra has ever written.
+    BUG (current behaviour asserted): `collate_fn` slices `x[:max_len]`, so an
+    over-long prompt loses its most *recent* tokens -- the opposite of
+    `GenerativeScorer`, whose `prompt_overflow: truncate_left` keeps the last
+    `max_len`. Because `extract_final` pools at the last surviving token, a
+    subject whose history exceeds `extract.max_len` gets features describing the
+    start of their timeline rather than the prediction time. Pinned rather than
+    fixed: changing it changes every feature table cotorra has ever written.
     """
     max_len = extractor.cfg.extract.max_len
     prompt = t.arange(3 * max_len)

@@ -306,13 +306,13 @@ def test_an_estimator_type_member_silently_falls_back_to_lightgbm(
     scorer_data, fake_model_home, target_token, fit_spy
 ):
     """
-    `score_label` dispatches on `str(self.estimator_type).lower()`, and for a
-    `(str, enum.Enum)` member that is `"estimatortype.logistic"`, not
-    `"logistic"` -- so handing the constructor an `EstimatorType` rather than
-    its `.value` lands in the catch-all and trains LightGBM instead, without
-    even the `eval_X`/`eval_y` a real `--estimator lightGBM` run would get. `cli.py`
-    passes `.value` and is unaffected; pinned because the constructor's own
-    type hint invites the enum.
+    BUG (current behaviour asserted): `score_label` dispatches on
+    `str(self.estimator_type).lower()`, and for a `(str, enum.Enum)` member that
+    is `"estimatortype.logistic"`, not `"logistic"` -- so handing the
+    constructor an `EstimatorType` rather than its `.value` lands in the
+    catch-all and trains LightGBM instead, without even the `eval_X`/`eval_y` a
+    real `--estimator lightGBM` run would get. `cli.py` passes `.value` and is
+    unaffected; pinned because the constructor's own type hint invites the enum.
     """
     scorer = make_scorer(scorer_data, fake_model_home, EstimatorType.logistic)
     scorer.score_label(target_token=target_token)

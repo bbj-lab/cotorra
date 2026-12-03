@@ -248,11 +248,12 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
 
 - **Style**: ruff (line length 88, double quotes, LF,
   `skip-magic-trailing-comma`, lint `E,F,I`, first-party `cocoa` and `cotorra`).
-  Markdown, YAML, TOML, and JSON go through prettier (`proseWrap: always`, width
-  81, 100 for YAML, 4-space tabs in Markdown) and taplo
-  ([.prettierrc.toml](.prettierrc.toml), [.taplo.toml](.taplo.toml)). Prettier
-  would merge a callout's `> [!TYPE] title` line into the text below, so wrap
-  callouts in `<!-- prettier-ignore-start -->` and
+  Markdown, YAML, and JSON go through prettier (`proseWrap: always`, width 81,
+  100 for YAML, 4-space tabs in Markdown; [.prettierrc.toml](.prettierrc.toml)),
+  and TOML through tombi's VS Code extension (`[tool.tombi]` in
+  [pyproject.toml](pyproject.toml); `tombi format`, on PyPI, does the same in the
+  repo). Prettier would merge a callout's `> [!TYPE] title` line into the text
+  below, so wrap callouts in `<!-- prettier-ignore-start -->` and
   `<!-- prettier-ignore-end -->`.
 - **`import torch as t`**, never `import torch`.
 - Files open with `#!/usr/bin/env python3` and a short lowercase module
@@ -392,14 +393,14 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
 - **`--resume-from-checkpoint` is safe to pass unconditionally**: with no
   checkpoint, training starts from scratch.
 - **Docs** build with [Zensical](https://zensical.org) from
-  [zensical.toml](zensical.toml) (taplo, 4-space indents; taplo sorts keys
-  between blank lines and comments, so a comment goes inline or above its table).
-  [extra.css](docs/stylesheets/extra.css) paints the `modern` theme in UChicago
-  colors and hides every page's table of contents; cocoa's docs share the
-  stylesheet, overrides, and theme settings, so change both sites together.
-  [docs/index.md](docs/index.md) wraps the README's `intro` in a `.hero` block
-  whose title, badge paragraph, and tagline blockquote the stylesheet centers, so
-  keep that order. Zensical silently skips plugins it lacks (so far
-  `git-revision-date-localized`, leaving the footer's "Last updated" empty), and
-  its `.cache/` misses dependency upgrades: run `zensical build --clean` after
-  one.
+  [zensical.toml](zensical.toml) (tombi, 4-space indents; tombi sorts keys only
+  where a schema asks, and `[tool.tombi.schema]` turns schemas off, so keep a
+  table's keys alphabetical by hand). [extra.css](docs/stylesheets/extra.css)
+  paints the `modern` theme in UChicago colors and hides every page's table of
+  contents; cocoa's docs share the stylesheet, overrides, and theme settings, so
+  change both sites together. [docs/index.md](docs/index.md) wraps the README's
+  `intro` in a `.hero` block whose title, badge paragraph, and tagline blockquote
+  the stylesheet centers, so keep that order. Zensical silently skips plugins it
+  lacks (so far `git-revision-date-localized`, leaving the footer's "Last
+  updated" empty), and its `.cache/` misses dependency upgrades: run
+  `zensical build --clean` after one.

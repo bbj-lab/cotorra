@@ -47,10 +47,10 @@ authors:
       orcid: 0000-0002-6700-1468
       affiliation: 1
 affiliations:
-    - name: University of Chicago, Chicago, U.S.A.
+    - name: University of Chicago, U.S.A.
       index: 1
       ror: 024mw5h28
-    - name: Rush University, Chicago, U.S.A.
+    - name: Rush University, U.S.A.
       index: 2
       ror: 01k9xac83
 date: 25 November 2026
@@ -109,7 +109,7 @@ tokenization best practices [@Lee26], and federated learning [@Bur26b].
 Generative event models, or foundation models on tokenized event sequences, have
 generated a great deal of excitement in the research community for their
 promising performance and resilience to distribution shift. In healthcare, they
-holistically encode a patient’s hospital admission and could be used to overcome
+holistically encode a patient's hospital admission and could be used to overcome
 some of the challenges associated with fragmented model deployment. Outside of
 medicine, they have found applications in recommender systems [@Zha24; @Khr26;
 @Li26], finance [@Dou26; @Rus26], economics [@Vaf24], and sports modeling

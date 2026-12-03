@@ -4,7 +4,7 @@
     extra_css        = [ "stylesheets/extra.css" ]
     repo_name        = "bbj-lab/cotorra"
     repo_url         = "https://github.com/bbj-lab/cotorra"
-    site_description = "Configurable trainer for generative event models"
+    site_description = "A configurable library for modeling tokenized event sequences"
     site_name        = "Cotorra"
     site_url         = "https://cotorra.readthedocs.io/"
 
@@ -41,8 +41,8 @@
 
     [project.theme]
         custom_dir = "overrides"
-        favicon = "svg/emoji_u1f99c.svg"
-        features = [
+        favicon    = "svg/emoji_u1f99c.svg"
+        features   = [
             "navigation.instant",
             "navigation.tracking",
             "navigation.tabs",
@@ -54,9 +54,9 @@
             "toc.follow",
             "search.highlight",
         ]
-        font = false # gotham, which extra.css self-hosts
-        logo = "svg/emoji_u1f99c.svg"
-        variant = "modern"
+        font       = false  # gotham, which extra.css self-hosts
+        logo       = "svg/emoji_u1f99c.svg"
+        variant    = "modern"
 
         # extra.css defines the custom colors
         [project.theme.palette]

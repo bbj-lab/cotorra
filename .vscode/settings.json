@@ -49,7 +49,7 @@
   "shellformat.useEditorConfig": true,
   "terminal.integrated.shellIntegration.enabled": false,
   "[toml]": {
-    "editor.defaultFormatter": "tamasfe.even-better-toml"
+    "editor.defaultFormatter": "tombi-toml.tombi"
   },
   "[yaml]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode"

@@ -12,7 +12,7 @@ Read the [README](README.md) and the
 [MIMIC-IV demo](docs/recipes/mimic-iv-demo.md) is the quickest way to see what
 each stage does, and [AGENTS.md](AGENTS.md) maps the codebase's architecture and
 conventions for human contributors and coding agents alike
-([CLAUDE.md](CLAUDE.md) is its copy for Claude Code). Cotorra trains on the
+([CLAUDE.md](CLAUDE.md) imports it for Claude Code). Cotorra trains on the
 tokenized timelines that [Cocoa](https://github.com/bbj-lab/cocoa) produces, so a
 problem with how your data was collated or tokenized may belong there instead.
 
