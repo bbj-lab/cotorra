@@ -774,12 +774,12 @@ class CotorraCausalLMOutputWithPast(CausalLMOutputWithPast):
     `disposition_pred` holds logits over the disposition head's `classes`
     """
 
-    tte_pred: t.FloatTensor | None = None
-    tte_loss: t.FloatTensor | None = None
-    tnt_pred: t.FloatTensor | None = None
-    tnt_loss: t.FloatTensor | None = None
-    disposition_pred: t.FloatTensor | None = None
-    disposition_loss: t.FloatTensor | None = None
+    tte_pred: t.Tensor | None = None
+    tte_loss: t.Tensor | None = None
+    tnt_pred: t.Tensor | None = None
+    tnt_loss: t.Tensor | None = None
+    disposition_pred: t.Tensor | None = None
+    disposition_loss: t.Tensor | None = None
 
 
 class CotorraForCausalLM(PreTrainedModel, GenerationMixin):
@@ -828,12 +828,12 @@ class CotorraForCausalLM(PreTrainedModel, GenerationMixin):
     @can_return_tuple
     def forward(
         self,
-        input_ids: t.LongTensor | None = None,
+        input_ids: t.Tensor | None = None,
         attention_mask: t.Tensor | None = None,
         position_ids: t.Tensor | None = None,
         past_key_values: Cache | None = None,
-        inputs_embeds: t.FloatTensor | None = None,
-        labels: t.LongTensor | None = None,
+        inputs_embeds: t.Tensor | None = None,
+        labels: t.Tensor | None = None,
         use_cache: bool | None = None,
         logits_to_keep: int | t.Tensor = 0,
         **kwargs,
@@ -946,7 +946,7 @@ class CotorraForCausalLM(PreTrainedModel, GenerationMixin):
         return self.heads["tnt"]
 
     def tnt_distribution(
-        self, hidden_states: t.Tensor, next_input_ids: t.LongTensor
+        self, hidden_states: t.Tensor, next_input_ids: t.Tensor
     ) -> ZeroInflatedLogNormalMixture:
         """a mixture time-to-next-token head's distribution over the hours from
         each hidden state's position until the token `next_input_ids` holds"""
@@ -962,7 +962,7 @@ class CotorraForCausalLM(PreTrainedModel, GenerationMixin):
     def sample_hours_to_next_token(
         self,
         hidden_states: t.Tensor,
-        next_input_ids: t.LongTensor,
+        next_input_ids: t.Tensor,
         do_sample: bool = True,
         generator: t.Generator | None = None,
     ) -> t.Tensor:

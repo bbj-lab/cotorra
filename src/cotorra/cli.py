@@ -89,8 +89,9 @@ def show_versions(show: bool) -> None:
 
 @app.callback()
 def options(
+    # None here: click passes on what `show_versions` returns in its place
     show_version: Annotated[
-        bool,
+        Optional[bool],
         typer.Option(
             "--version",
             callback=show_versions,
@@ -115,15 +116,11 @@ def train(
         ),
     ] = None,
     processed_data_home: Annotated[
-        Optional[str],
-        typer.Option(
-            "--processed-data-home",
-            "-p",
-            help="Processed data directory (overrides config)",
-        ),
+        str,
+        typer.Option("--processed-data-home", "-p", help="Processed data directory"),
     ] = ...,
     output_home: Annotated[
-        Optional[str],
+        str,
         typer.Option("--output-home", "-o", help="Output directory for trained models"),
     ] = ...,
     resume_from_checkpoint: Annotated[
@@ -168,16 +165,16 @@ def tune(
         ),
     ] = None,
     processed_data_home: Annotated[
-        Optional[str],
+        str,
         typer.Option(
             "--processed-data-home",
             "-p",
-            help="Processed data directory (overrides config)",
+            help="Processed data directory",
             show_default=False,
         ),
     ] = ...,
     output_home: Annotated[
-        Optional[str],
+        str,
         typer.Option(
             "--output-home",
             "-o",

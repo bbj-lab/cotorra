@@ -269,7 +269,7 @@ class TrainerWithCustomLoss(t_Trainer):
 
     def _get_dataloader(
         self,
-        dataset: t.utils.data.Dataset,
+        dataset: t.utils.data.Dataset | ds.Dataset,
         description: str,
         batch_size: int,
         sampler_fn: collections.abc.Callable | None = None,

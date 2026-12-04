@@ -299,6 +299,10 @@ class Loader(Configurable):
 if __name__ == "__main__":
     from cotorra.trainer import Trainer
 
-    trainer = Trainer()
-    self = Loader(cfg=trainer.cfg, processed_data_home=trainer.processed_data_home)
+    trainer = Trainer(
+        processed_data_home="./processed/mimic", output_home="./output/mimic"
+    )
+    self = Loader(
+        training_cfg=trainer.cfg, processed_data_home=trainer.processed_data_home
+    )
     # breakpoint()

@@ -302,23 +302,27 @@ def test_each_estimator_value_selects_its_own_estimator(
     assert ("eval_metric" in fit_spy["fit_kwargs"]) == (estimator_type == "lightGBM")
 
 
-def test_an_estimator_type_member_silently_falls_back_to_lightgbm(
-    scorer_data, fake_model_home, target_token, fit_spy
+@pytest.mark.parametrize("member", list(EstimatorType), ids=lambda m: m.value)
+def test_an_estimator_type_member_selects_its_own_estimator(
+    scorer_data, fake_model_home, target_token, member, fit_spy
 ):
     """
-    BUG (current behaviour asserted): `score_label` dispatches on
-    `str(self.estimator_type).lower()`, and for a `(str, enum.Enum)` member that
-    is `"estimatortype.logistic"`, not `"logistic"` -- so handing the
-    constructor an `EstimatorType` rather than its `.value` lands in the
-    catch-all and trains LightGBM instead, without even the `eval_X`/`eval_y` a
-    real `--estimator lightGBM` run would get. `cli.py` passes `.value` and is
-    unaffected; pinned because the constructor's own type hint invites the enum.
+    a member, as its value does: `score_label` dispatches on
+    `str(self.estimator_type).lower()`, which for a `(str, enum.Enum)` member is
+    `"estimatortype.logistic"`, not `"logistic"`, so a member used to land in
+    the catch-all and train LightGBM, without even the tuning split a real
+    `--estimator lightGBM` run gets
     """
-    scorer = make_scorer(scorer_data, fake_model_home, EstimatorType.logistic)
+    scorer = make_scorer(scorer_data, fake_model_home, member)
     scorer.score_label(target_token=target_token)
 
-    assert fit_spy["chosen"] == ["LGBMClassifier"]
-    assert fit_spy["fit_kwargs"] == []
+    assert fit_spy["chosen"] == EXPECTED_ESTIMATOR[member.value]
+    assert set(fit_spy["fit_kwargs"]) & {"eval_set", "eval_X", "eval_y"} == (
+        EVAL_KWARGS.get(member.value, set())
+    )
+    assert ("eval_metric" in fit_spy["fit_kwargs"]) == (
+        member is EstimatorType.lightgbm
+    )
 
 
 def test_a_scorer_without_its_directories_is_refused_by_name(tmp_path):

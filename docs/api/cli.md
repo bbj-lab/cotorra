@@ -101,7 +101,6 @@ Each command's `--help`:
 │    --training-config         -t      <path>  Training configuration     │
 │                                              file (overrides default)   │
 │ *  --processed-data-home     -p      <str>   Processed data directory   │
-│                                              (overrides config)         │
 │                                              [required]                 │
 │ *  --output-home             -o      <str>   Output directory for       │
 │                                              trained models             │
@@ -130,7 +129,6 @@ Each command's `--help`:
 │    --training-config      -t      <path>  Training configuration file   │
 │                                           (overrides default)           │
 │ *  --processed-data-home  -p      <str>   Processed data directory      │
-│                                           (overrides config)            │
 │                                           [required]                    │
 │ *  --output-home          -o      <str>   Output directory for trained  │
 │                                           models                        │

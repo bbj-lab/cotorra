@@ -44,7 +44,8 @@ class RepBasedScorer(Configurable):
         model_home: pathlib.Path | str | None = None,
         output_home: pathlib.Path | str | None = None,
         training_home: pathlib.Path | str | None = None,
-        estimator_type: typing.Literal[
+        estimator_type: EstimatorType
+        | typing.Literal[
             "k-NN",
             "lightGBM",
             "logistic",
@@ -74,7 +75,13 @@ class RepBasedScorer(Configurable):
         self.tkzr_cfg = load_yaml(self.processed_data_home / "tokenizer.yaml")
 
         self.splits = ("train", "tuning", "held_out")
-        self.estimator_type = estimator_type
+        # a member or its value alike: `score_label` matches on the value, which
+        # `str` doesn't give a `(str, enum.Enum)` member
+        self.estimator_type = (
+            estimator_type.value
+            if isinstance(estimator_type, EstimatorType)
+            else estimator_type
+        )
 
         # each split's features, in shards if extract cut them: the held-out
         # split's from `processed_data_home`, the others' from `training_home`
