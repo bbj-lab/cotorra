@@ -1,0 +1,16 @@
+# security updates only: open-pull-requests-limit: 0 turns version updates off,
+# and the weekly schedule, which each entry requires, would only time those.
+# security updates, switched on in the repository's settings, open a pull
+# request as soon as an alert flags a dependency
+version: 2
+updates:
+  - package-ecosystem: pip # pyproject.toml
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+  - package-ecosystem: github-actions # .github/workflows
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
