@@ -73,7 +73,10 @@ that specifies:
   (`${tokens_of_interest}`). Supports patterns specified with fnmatch.
 - **wandb**:
     - **project**: Weights & Biases project name for experiment tracking.
-    - **run_name**: Name for the current run (the bundled config: `${run_name}`).
+    - **run_name**: Name for the Weights & Biases run, used only when
+      `training_args.run_name` is unset, since Hugging Face passes that one to
+      W&B instead (the bundled config sets both to `${run_name}`). A config
+      without a top-level `run_name` names the model by it.
 - **custom_loss**: Boolean flag to enable custom loss functions, the two terms
   below (default: `false`; the bundled config uses `true`).
 - **quantile_token_loss** _(optional)_: Teaches the model that a code's quantile
