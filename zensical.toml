@@ -53,6 +53,7 @@
             "navigation.tabs",
             "navigation.top",
             "navigation.footer",
+            "content.action.copy",
             "content.code.copy",
             "content.code.annotate",
             "content.footnote.tooltips",
@@ -84,15 +85,63 @@
         pymdownx.superfences               = {}
         toc.permalink                      = true
 
+        # previews a linked page's section on hover, for a link to any page but
+        # not a footnote, a heading's permalink, or an external link; extra.css
+        # hides the icon the theme puts after such a link. the theme's own
+        # navigation.instant.preview would preview footnotes too, over the tooltips
+        # that content.footnote.tooltips gives them
+        zensical.extensions.preview.targets.include = [ "*" ]
+
     [project.plugins.callouts]
 
-    # dates the "Last updated" line in each page's footer (partials/copyright.html)
-    # from git; zensical runs it from 0.1.3, and skips it before
+    # dates each page's "Last updated" footer line by the last commit to its file,
+    # so partials/copyright.html leaves the line off the home page, whose text is
+    # mostly README.md's
     [project.plugins.git-revision-date-localized]
         fallback_to_build_date = true
 
     # zooms an image on click; the README's hero opts out with class off-glb
     [project.plugins.glightbox]
+
+    # writes llms.txt, which lists the pages for language models, llms-full.txt,
+    # which holds them all, and each page as markdown, for the button that
+    # content.action.copy puts on it. it writes only the pages its sections name,
+    # so each section names its nav section's pages (scoring's among the guide's),
+    # in nav order, then their directory's glob to catch one left out; llms.txt
+    # keeps the sections' order, so they aren't alphabetical
+    [project.plugins.llmstxt]
+        full_output = "llms-full.txt"
+
+        [project.plugins.llmstxt.sections]
+            "Home"          = [ "index.md" ]
+            "User Guide"    = [
+                "guide/inputs.md",
+                "guide/training.md",
+                "guide/packing.md",
+                "guide/secondary-heads.md",
+                "guide/extraction.md",
+                "guide/scoring/index.md",
+                "guide/scoring/rep-based.md",
+                "guide/scoring/generative.md",
+                "guide/scoring/supervised-training-heads.md",
+                "guide/scoring/baselines.md",
+                "guide/configuration.md",
+                "guide/*",
+            ]
+            "API Reference" = [
+                "api/cli.md",
+                "api/training.md",
+                "api/extraction.md",
+                "api/scoring.md",
+                "api/*",
+            ]
+            "Recipes"       = [
+                "recipes/index.md",
+                "recipes/mimic-iv-demo.md",
+                "recipes/development-workflow.md",
+                "recipes/transfer-learning.md",
+                "recipes/*",
+            ]
 
     [project.plugins.mkdocstrings.handlers.python]
         paths = [ "src" ]

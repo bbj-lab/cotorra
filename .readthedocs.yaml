@@ -23,7 +23,10 @@ build:
         # pull request's preview), and the grep fails the build if it missed
         - sed -i "s|^\( *site_url *= *\).*|\1\"${READTHEDOCS_CANONICAL_URL:?}\"|" zensical.toml
         - grep "^ *site_url *= *\"$READTHEDOCS_CANONICAL_URL\"" zensical.toml
-        - zensical build
+        # --strict fails the build (a pull request's preview too) where a plain one
+        # only warns: on a broken link or anchor, or on a page that llmstxt's
+        # sections in zensical.toml name but the docs lack
+        - zensical build --strict
     post_build:
       # Read the Docs publishes what's in $READTHEDOCS_OUTPUT/html
       - mkdir -p $READTHEDOCS_OUTPUT/html/
