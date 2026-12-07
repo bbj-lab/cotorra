@@ -45,7 +45,9 @@ Beyond the outcomes to score (see [Configuration](index.md#configuration)),
 generative scoring reads the rest of `scoring.yaml`:
 
 - **score**:
-    - **max_len**: Maximum input length (tokens) during scoring.
+    - **max_len**: Maximum input length (tokens) during scoring (the bundled
+      config: `${max_seq_len}`, a top-level `max_seq_len` that nothing else
+      reads).
     - **n_samp**: Number of Monte Carlo samples per input per trajectory type.
     - **target_tokens**: Every matching vocabulary token becomes an outcome that
       `generative-score` samples trajectories for.

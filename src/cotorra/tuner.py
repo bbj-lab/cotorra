@@ -8,6 +8,7 @@ import functools
 import shutil
 
 import optuna
+import torch as t
 from omegaconf import OmegaConf
 from transformers import TrainerCallback, TrainingArguments
 
@@ -67,6 +68,15 @@ class Tuner(Trainer):
             tuning_args["pruner"] = optuna.pruners.MedianPruner(
                 n_warmup_steps=int(warmup)
             )
+        if self.trainer.args.world_size > 1:
+            # hf stops a pruned trial in the first process alone, which goes
+            # on to the next trial while the others train on, and the search
+            # hangs
+            self.logger.warning(
+                "Trials aren't pruned across processes: hf can stop a trial in "
+                "the first process alone"
+            )
+            tuning_args["pruner"] = optuna.pruners.NopPruner()
         # hf skips a field `TrainingArguments` lacks with a warning, so a typo would
         # run every trial alike
         if unknown := set(hp_space or {}) - set(TrainingArguments.__dataclass_fields__):
@@ -79,10 +89,19 @@ class Tuner(Trainer):
             compute_objective=self.compute_objective,
             **tuning_args,
         )
+        if self.trainer.args.world_size > 1:
+            # across processes (`torchrun`), hf runs the study in the first,
+            # which alone gets the best trial back, the others None; it passes
+            # the trial on, for every process to train the model with
+            shared = [best_trial]
+            t.distributed.broadcast_object_list(shared, src=0)
+            best_trial = shared[0]
         for n, v in best_trial.hyperparameters.items():
             setattr(self.trainer.args, n, v)
         self.trainer.create_accelerator_and_postprocess()
         self.trainer.train()
+        if not self.trainer.args.should_save:
+            return  # as `Trainer.train` saves, from one process
         self.trainer.model.save_pretrained(self.output_home / f"mdl-{self.run_name}")
 
         with open(self.output_home / f"mdl-{self.run_name}-tuning.yaml", "w") as f:

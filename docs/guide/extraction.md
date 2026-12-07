@@ -35,15 +35,17 @@ Extraction is driven by a YAML config (the package ships a default; see
 [`./src/cotorra/config/extraction.yaml`](https://github.com/bbj-lab/cotorra/blob/main/src/cotorra/config/extraction.yaml))
 that specifies:
 
-- **max_seq_len**: Maximum sequence length.
+- **max_seq_len**: Maximum sequence length, which the bundled config's
+  `extract.max_len` follows (`${max_seq_len}`).
 - **time_based_rope** _(optional)_: Enables time-aware position ids during
   extraction (must match the setting used at training time).
     - **sec_per_pos_id**: Number of seconds represented by one position id
       increment.
 - **extract**:
-    - **max_len**: Maximum input length (tokens) during extraction. A longer
-      context keeps its first `max_len` tokens, so its features and head columns
-      are read there, short of the prediction point.
+    - **max_len**: Maximum input length (tokens) during extraction (the bundled
+      config: `${max_seq_len}`). A longer context keeps its first `max_len`
+      tokens, so its features and head columns are read there, short of the
+      prediction point.
     - **batch_size**: Batch size for inference.
     - **shard_size** _(optional)_: Number of samples per output parquet shard.
       Omit to write a single file per split.

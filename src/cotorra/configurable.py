@@ -55,8 +55,10 @@ class Configurable:
     """
     takes a default configuration,
     allows the user to pass a configuration to override that,
-    edits it with any command-line `overrides` (see `apply_overrides`), and
-    finally considers keyword arguments that override all of these
+    edits it with any command-line `overrides` (see `apply_overrides`),
+    considers keyword arguments that override all of these, and finally
+    resolves any `${key}` interpolation, so that a key naming another follows
+    whatever set that one
     """
 
     default_file: str | None = None
@@ -82,6 +84,10 @@ class Configurable:
         self.cfg = OmegaConf.merge(
             cfg, {k: v for k, v in kwargs.items() if v is not None}
         )
+        # once, now that nothing else sets a key: a packaged `${max_seq_len}`
+        # follows an override of `max_seq_len`, and what's read, saved with a
+        # model, or handed to hf and wandb from here on is plain values
+        OmegaConf.resolve(self.cfg)
 
         self.logger = Logger()
 

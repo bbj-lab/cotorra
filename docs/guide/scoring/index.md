@@ -45,13 +45,16 @@ config (the package ships a default; see
 passed with `--scoring-config`; scoring via supervised training heads reads none.
 For all three, it specifies:
 
-- **run_name**: Name for the current run, used to label output files.
 - **tokens_of_interest**: List of token-based outcomes of interest. Supports
-  patterns specified with fnmatch. (Referenced by target tokens.)
-- **score.target_tokens**: Token-based outcomes of interest to score. Supports
-  patterns specified with fnmatch. Every matching vocabulary token becomes an
-  outcome, which needs a `<TOKEN>_past` and a `<TOKEN>_future` column in the
-  inference tables.
+  patterns specified with fnmatch.
+- **score.target_tokens**: Token-based outcomes of interest to score (the bundled
+  config: `${tokens_of_interest}`). Supports patterns specified with fnmatch.
+  Every matching vocabulary token becomes an outcome, labeled by a `<TOKEN>_past`
+  and a `<TOKEN>_future` column in the inference tables, which cocoa's `winnow`
+  writes for its `outcome_tokens`. Representation-based and baseline scoring skip
+  an outcome, with a warning, when any split's table lacks either column.
+  Generative scoring scores it for every held-out row, since it can't tell whose
+  past holds it, and `--verbose` passes over it.
 
 The rest of the `score` block, and the `generation`, `engine`, and
 `prompt_overflow` keys, are generative scoring's alone; see

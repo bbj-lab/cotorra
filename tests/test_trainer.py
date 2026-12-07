@@ -3,6 +3,7 @@
 """tests for cotorra.trainer.Trainer"""
 
 import collections
+import contextlib
 import math
 import os
 import pathlib
@@ -14,6 +15,8 @@ from helpers import TINY_MODEL_ARGS, base_training_cfg, default_cfg, write_cfg
 from omegaconf import OmegaConf
 from transformers import AutoModelForCausalLM, TrainingArguments
 
+import cotorra.trainer
+from cotorra.loader import Loader
 from cotorra.model import HEADS
 from cotorra.trainer import TokenBudgetBatches, Trainer, row_lengths
 from cotorra.tuner import Tuner
@@ -1423,9 +1426,75 @@ def test_pad_refuses_a_sampling_strategy_it_would_ignore(strategy, processed, tm
 
 
 def test_pad_refuses_to_train_across_processes(processed, tmp_path, monkeypatch):
+    """before the datasets are built, as it needs only hf's arguments"""
     monkeypatch.setattr(TrainingArguments, "world_size", property(lambda self: 2))
+    built = []
+    monkeypatch.setattr(cotorra.trainer, "Loader", lambda *a: built.append(a))
     with pytest.raises(ValueError, match="doesn't yet train across processes"):
         trainer_with(base_training_cfg(packing="pad"), processed, tmp_path)
+    assert built == []
+
+
+# ------------------------------------------------------------ across processes
+
+
+def test_the_datasets_are_built_by_one_process_while_the_others_wait(
+    processed, tmp_path, monkeypatch
+):
+    """
+    under `torchrun`, in hf's `main_process_first`: the first process builds
+    the loader's split caches and the datasets, and the others read what it
+    wrote, where they all wrote the caches at once, which left them unreadable.
+    The first of all, or of each node if hf saves on each (`save_on_each_node`,
+    for nodes that share no filesystem)
+    """
+    asked, inside = [], []
+    first = TrainingArguments.main_process_first
+
+    @contextlib.contextmanager
+    def spy(self, local=True, desc="work"):
+        asked.append(local)
+        with first(self, local=local, desc=desc):
+            inside.append(True)
+            yield
+            inside.append(False)
+
+    def within(method):
+        def wrapped(self, *args, **kwargs):
+            assert inside and inside[-1], f"{method.__name__} outside it"
+            return method(self, *args, **kwargs)
+
+        return wrapped
+
+    monkeypatch.setattr(TrainingArguments, "main_process_first", spy)
+    for name in ("__init__", "get_train_data", "get_tuning_data"):
+        monkeypatch.setattr(Loader, name, within(getattr(Loader, name)))
+    for each_node in (False, True):
+        cfg = base_training_cfg()
+        cfg["training_args"]["save_on_each_node"] = each_node
+        trainer_with(cfg, processed, tmp_path / str(each_node))
+    assert asked == [False, True]
+    assert inside == [True, False] * 2
+
+
+@pytest.mark.parametrize("saves", [True, False], ids=["saving", "other"])
+def test_only_the_process_that_saves_writes_the_model_and_its_config(
+    saves, processed, tmp_path, monkeypatch
+):
+    """each holds the same model, which every one used to save, and its config,
+    over the others; now the one that saves hf's checkpoints does, and alone
+    logs `--verbose`'s samples"""
+    trainer = trainer_with(base_training_cfg(), processed, tmp_path)
+    monkeypatch.setattr(trainer.trainer, "train", lambda **_: None)
+    monkeypatch.setattr(TrainingArguments, "should_save", property(lambda _: saves))
+    summaries = []
+    monkeypatch.setattr(
+        trainer.logger, "summarize_trained_model", lambda **kw: summaries.append(kw)
+    )
+    trainer.train(verbose=True)
+    assert (tmp_path / "out" / "mdl-test-run").is_dir() == saves
+    assert (tmp_path / "out" / "mdl-test-run-training.yaml").is_file() == saves
+    assert len(summaries) == saves
 
 
 def test_pad_holds_each_gpus_share_of_a_batch_to_its_budget(

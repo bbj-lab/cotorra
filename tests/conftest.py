@@ -131,6 +131,26 @@ def joblib_threads() -> collections.abc.Iterator[None]:
         yield
 
 
+@pytest.fixture
+def logged_warnings(monkeypatch) -> list[str]:
+    """
+    the warnings every cotorra `Logger` logs from here on, those its stage logs
+    as it's built included: its records don't propagate to `caplog`, and a
+    handler added to the stage's logger would come too late for them
+    """
+    from cotorra.logger import Logger  # here rather than atop, as it imports torch
+
+    messages: list[str] = []
+    warning = Logger.warning
+
+    def record(self, msg, *args, **kwargs):
+        messages.append(str(msg))
+        warning(self, msg, *args, **kwargs)
+
+    monkeypatch.setattr(Logger, "warning", record)
+    return messages
+
+
 @pytest.fixture(scope="session")
 def raw_data(tmp_path_factory) -> synth.Manifest:
     """synthetic raw clif-like tables covering the default collation config"""

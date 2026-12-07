@@ -19,8 +19,14 @@ estimator on extracted features (run [`cotorra extract`](../extraction.md)
 first). It:
 
 1. Loads the extracted features and label columns.
-2. Fits the chosen estimator on the training split.
-3. Predicts outcome probabilities for the held-out split.
+2. Fits the chosen estimator on the training split, over the rows whose past
+   doesn't already hold the outcome.
+3. Predicts outcome probabilities for the held-out split, over its rows alike;
+   the others get NaN.
+
+An outcome those training rows give one class, or none (it comes to all of them,
+or to none), leaves nothing to learn: every row's score is NaN, with a warning,
+and `--verbose` passes over it.
 
 `--estimator` picks the estimator, LightGBM by default; see
 [`EstimatorType`](../../api/scoring.md#estimatortype) for the others. Of

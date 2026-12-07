@@ -511,18 +511,36 @@ class Trainer(Configurable):
                     "and `custom_loss: false` would train the heads not at all and "
                     "score each token against itself; leave it at 0"
                 )
-        # the merged config, not the file it came from, so overrides reach it too
-        self.loader = Loader(self.cfg, self.processed_data_home)
+        args = TrainingArguments(
+            output_dir=str(self.output_home), **self.cfg.training_args
+        )
+        if packing == "pad" and args.world_size > 1:
+            # accelerate shards a batch sampler's batches across processes,
+            # and how it evens out batches of varying size varies by version
+            raise ValueError(
+                "`packing: pad` doesn't yet train across processes (`torchrun`, "
+                "`accelerate launch`); run a single process"
+            )
+        # across processes (`torchrun`), one builds the loader's split caches
+        # and the datasets while the rest wait, then read what it wrote; they
+        # all wrote the caches at once, which left them unreadable. The first
+        # of all, or of each node, if hf saves on each (`save_on_each_node`,
+        # for nodes that share no filesystem)
+        with args.main_process_first(
+            local=args.save_on_each_node, desc="building the datasets"
+        ):
+            # the merged config, not the file it came from, so overrides reach it
+            self.loader = Loader(self.cfg, self.processed_data_home)
+            train_dataset = self.loader.get_train_data()
+            eval_dataset = self.loader.get_tuning_data()
 
         self.trainer = TrainerWithCustomLoss(
             model_init=self.model_init,
             data_collator=self.collate_fn,
             compute_loss_func=self.loss,
-            train_dataset=self.loader.get_train_data(),
-            eval_dataset=self.loader.get_tuning_data(),
-            args=TrainingArguments(
-                output_dir=str(self.output_home), **self.cfg.training_args
-            ),
+            train_dataset=train_dataset,
+            eval_dataset=eval_dataset,
+            args=args,
         )
         self.model = self.trainer.model
         self.trainer.doc_masking = bool(self.cfg.get("doc_masking", False))
@@ -543,13 +561,6 @@ class Trainer(Configurable):
                     "`packing: pad` with `time_based_rope` does not support flash "
                     "attention: singleton batches can split attention at timestamp "
                     "jumps; use sdpa or eager attention instead"
-                )
-            if self.trainer.args.world_size > 1:
-                # accelerate shards a batch sampler's batches across processes,
-                # and how it evens out batches of varying size varies by version
-                raise ValueError(
-                    "`packing: pad` doesn't yet train across processes (`torchrun`, "
-                    "`accelerate launch`); run a single process"
                 )
             self.trainer.n_passes = self.cfg.n_epochs
             self.trainer.tokens_per_batch = self.cfg.get("tokens_per_batch")
@@ -702,6 +713,10 @@ class Trainer(Configurable):
         else:
             self.trainer.train()
 
+        if not self.trainer.args.should_save:
+            # across processes (`torchrun`), each holds the same model, which
+            # the one that saves hf's checkpoints saves, as every one used to
+            return
         self.trainer.model.save_pretrained(self.output_home / f"mdl-{self.run_name}")
 
         with open(self.output_home / f"mdl-{self.run_name}-training.yaml", "w") as f:

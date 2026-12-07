@@ -75,13 +75,19 @@ class Logger(logging.Logger):
         """
         logs bootstrapped intervals for the scores of each of `target_tokens`
         that `df_res` has, a `<token>_<method>_score` column for each of
-        `methods`, over the rows whose past doesn't already hold the token
+        `methods`, over the rows whose past doesn't already hold the token; a
+        token without its `<token>_past` and `<token>_future` labels, which
+        generative scoring scores all the same, or a column without a finite
+        score, as a scorer that fits nothing writes, is passed over with a warning
         """
         cols = df_res.collect_schema().names()
         methods = tuple(methods)  # gone through again for every token
         for tt in target_tokens:
             self.info("=" * 42)
             self.info(f"{tt=}")
+            if not {f"{tt}_past", f"{tt}_future"} <= set(cols):
+                self.warning(f"No `{tt}_past` and `{tt}_future` labels to summarize.")
+                continue
             for method in methods:
                 if f"{tt}_{method}_score" in cols:
                     self.info(f"{method=}")
@@ -95,7 +101,11 @@ class Logger(logging.Logger):
                         .to_numpy()
                         .T
                     )
-                    if (nf := np.sum(~np.isfinite(y_score[y_qual.astype(bool)]))) > 0:
+                    finite = np.isfinite(y_score[y_qual.astype(bool)])
+                    if not finite.any():
+                        self.warning(f"No finite {method} estimates for {tt}.")
+                        continue
+                    if (nf := np.sum(~finite)) > 0:
                         self.warning(f"{nf} non-finite {method} estimates for {tt}.")
                     if v_rare := y_true[y_qual.astype(bool)].mean().item() < 0.001:
                         self.warning("using stratified sampling due to rarity")

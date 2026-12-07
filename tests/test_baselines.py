@@ -13,7 +13,7 @@ import polars as pl
 import pytest
 import scipy.sparse as sp
 import xgboost as xgb
-from helpers import LIBOMP_HINT, base_scoring_cfg, write_cfg
+from helpers import LIBOMP_HINT, ONE_CLASS_TO_FIT, base_scoring_cfg, relabel, write_cfg
 from omegaconf import OmegaConf
 from sklearn import pipeline
 from sklearn.metrics import roc_auc_score
@@ -322,6 +322,73 @@ def test_each_estimator_fits_and_scores_the_rows_whose_past_lacks_the_outcome(
         evaluated = kwargs["eval_X"] if "eval_X" in kwargs else kwargs["eval_set"][0][0]
         assert evaluated.shape[0] == valid["tuning"].sum()
     np.testing.assert_array_equal(np.isnan(scores), ~valid["held_out"])
+
+
+# ------------------------------------------------------------ degenerate outcomes
+
+
+@pytest.fixture
+def processed_copy(processed, tmp_path):
+    """`processed` copied, to relabel without touching the session's"""
+    shutil.copytree(processed, home := tmp_path / "copy")
+    return home
+
+
+@pytest.mark.parametrize("label", ["past", "future"])
+@pytest.mark.parametrize("split", SPLITS)
+def test_an_outcome_a_split_has_no_label_for_is_skipped_with_a_warning(
+    processed_copy, target_token, split, label, logged_warnings
+):
+    """as `RepBasedScorer` skips it, where scoring it used to raise polars'
+    `ColumnNotFoundError` (see tests/test_scorer_rep_based.py)"""
+    labeled = BagOfTokensScorer(processed_data_home=processed_copy)
+    path = processed_copy / f"{split}_for_inference.parquet"
+    pl.read_parquet(path).drop(f"{target_token}_{label}").write_parquet(path)
+
+    scorer = BagOfTokensScorer(processed_data_home=processed_copy)
+    assert scorer.grokked_outcome_tokens == [
+        t for t in labeled.grokked_outcome_tokens if t != target_token
+    ]
+    assert any(m.startswith(f"Skipping ['{target_token}']") for m in logged_warnings)
+
+
+@pytest.mark.parametrize("estimator_type", ESTIMATORS)
+@pytest.mark.parametrize(
+    "column, value, why", ONE_CLASS_TO_FIT.values(), ids=ONE_CLASS_TO_FIT
+)
+def test_an_outcome_of_one_class_to_fit_is_scored_nan_with_a_warning(
+    processed_copy,
+    target_token,
+    estimator_type,
+    column,
+    value,
+    why,
+    fit_spy,
+    logged_warnings,
+):
+    """as `RepBasedScorer` scores it, where logistic regression and XGBoost
+    used to raise (see tests/test_scorer_rep_based.py)"""
+    relabel(processed_copy, "train", **{f"{target_token}_{column}": value})
+    scores = BagOfTokensScorer(
+        processed_data_home=processed_copy, estimator_type=estimator_type
+    ).score_label(target_token=target_token)
+    held_out = pl.read_parquet(processed_copy / "held_out_for_inference.parquet")
+    assert scores.shape == (held_out.height,) and np.isnan(scores).all()
+    assert "chosen" not in fit_spy  # nothing was fit
+    assert f"Scoring {target_token} nan, fitting nothing: {why}" in logged_warnings
+
+
+@pytest.mark.parametrize("estimator_type", sorted(EVAL_KWARGS))
+def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
+    processed_copy, target_token, estimator_type, fit_spy
+):
+    """an empty eval set, which lightgbm refuses, as `RepBasedScorer` passes none"""
+    relabel(processed_copy, "tuning", **{f"{target_token}_past": True})
+    BagOfTokensScorer(
+        processed_data_home=processed_copy, estimator_type=estimator_type
+    ).score_label(target_token=target_token)
+    assert fit_spy["chosen"] == EXPECTED_ESTIMATOR["bag-of-tokens", estimator_type]
+    assert fit_spy["fit_kwargs"] == {}
 
 
 def test_members_and_their_values_are_taken_alike(processed):

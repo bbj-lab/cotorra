@@ -20,6 +20,7 @@ import tqdm
 import xgboost as xgb
 
 from cotorra.configurable import Configurable, load_yaml
+from cotorra.util import labeled_outcomes, unfittable
 
 
 class Featurization(str, enum.Enum):
@@ -219,11 +220,15 @@ class BaselineScorer(Configurable):
             for s in self.splits
         }
 
-        self.grokked_outcome_tokens = [
-            x
-            for x in self.tkzr_cfg.lookup.keys()
-            if any(fnmatch.fnmatch(x, p) for p in self.cfg.score.target_tokens)
-        ]
+        self.grokked_outcome_tokens = labeled_outcomes(
+            [
+                x
+                for x in self.tkzr_cfg.lookup.keys()
+                if any(fnmatch.fnmatch(x, p) for p in self.cfg.score.target_tokens)
+            ],
+            self.labels.values(),
+            self.logger,
+        )
         self.logger.info(
             f"Processed expressions to generate {self.grokked_outcome_tokens=}"
         )
@@ -255,7 +260,8 @@ class BaselineScorer(Configurable):
         """
         the probability of `target_token` in each held-out row's future, by an
         estimator fit on the train split's rows; like them, the rows scored are
-        those whose past doesn't already hold it, and the others get a nan
+        those whose past doesn't already hold it, and the others get a nan, as
+        every row does when the rows to fit hold fewer than two classes
         """
         cols = (~pl.col(f"{target_token}_past"), f"{target_token}_future")
         train_valid, train_label = (
@@ -267,16 +273,20 @@ class BaselineScorer(Configurable):
         held_out_valid = (
             self.labels["held_out"].select(cols[0]).collect().to_numpy().ravel()
         )
+        if (why := unfittable(train_label[train_valid])) is not None:
+            self.logger.warning(f"Scoring {target_token} nan, fitting nothing: {why}")
+            return np.full(held_out_valid.shape, np.nan)
 
         # the tuning split for the boosters to evaluate on, as `RepBasedScorer`
         # hands it to them (lightgbm 4.7 deprecates `eval_set` for `eval_X` and
-        # `eval_y`, which xgboost's `fit` doesn't take)
+        # `eval_y`, which xgboost's `fit` doesn't take), when any of its rows is
+        # scored: lightgbm refuses an empty one, which they would only report on
         eval_X = self.features["tuning"][tuning_valid]
         eval_y = tuning_label[tuning_valid]
         match self.estimator_type:
-            case BaselineEstimator.lightgbm:
+            case BaselineEstimator.lightgbm if tuning_valid.any():
                 fit_kwargs = dict(eval_X=eval_X, eval_y=eval_y, eval_metric="auc")
-            case BaselineEstimator.xgboost:
+            case BaselineEstimator.xgboost if tuning_valid.any():
                 fit_kwargs = dict(eval_set=[(eval_X, eval_y)])
             case _:
                 fit_kwargs = dict()

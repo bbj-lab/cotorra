@@ -17,10 +17,11 @@ import tqdm
 import xgboost as xgb
 
 from cotorra.configurable import Configurable, load_yaml
+from cotorra.util import labeled_outcomes, unfittable
 
 # the estimators `score_label` hands the tuning split to evaluate on (lightgbm's
-# `eval_X`/`eval_y`, xgboost's `eval_set`); they are the only ones for which the
-# tuning split has to be fittable too
+# `eval_X`/`eval_y`, xgboost's `eval_set`), when any of its rows is scored: they
+# only report on it
 EVAL_SET_ESTIMATORS = ("lightgbm", "xgboost")
 
 
@@ -113,11 +114,15 @@ class RepBasedScorer(Configurable):
             for s in self.splits
         }
 
-        self.grokked_outcome_tokens = [
-            x
-            for x in self.tkzr_cfg.lookup.keys()
-            if any(fnmatch.fnmatch(x, p) for p in self.cfg.score.target_tokens)
-        ]
+        self.grokked_outcome_tokens = labeled_outcomes(
+            [
+                x
+                for x in self.tkzr_cfg.lookup.keys()
+                if any(fnmatch.fnmatch(x, p) for p in self.cfg.score.target_tokens)
+            ],
+            self.labels.values(),
+            self.logger,
+        )
         self.logger.info(
             f"Processed expressions to generate {self.grokked_outcome_tokens=}"
         )
@@ -133,6 +138,9 @@ class RepBasedScorer(Configurable):
         held_out_valid = (
             self.labels["held_out"].select(cols[0]).collect().to_numpy().ravel()
         )
+        if (why := unfittable(train_label[train_valid])) is not None:
+            self.logger.warning(f"Scoring {target_token} nan, fitting nothing: {why}")
+            return np.full(held_out_valid.shape, np.nan)
 
         match str(self.estimator_type).lower():
             case "logistic" | "lr" | "logistic-regression":
@@ -189,7 +197,8 @@ class RepBasedScorer(Configurable):
                 )
 
         fit_kwargs = dict()
-        if (estimator := str(self.estimator_type).lower()) in EVAL_SET_ESTIMATORS:
+        estimator = str(self.estimator_type).lower()
+        if estimator in EVAL_SET_ESTIMATORS and tuning_valid.any():
             eval_X = self.features["tuning"][tuning_valid]
             eval_y = tuning_label[tuning_valid]
             if estimator == "lightgbm":
