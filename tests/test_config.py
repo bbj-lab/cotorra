@@ -2,9 +2,9 @@
 
 """
 tests for the packaged configs in cotorra.config: each is the default of the
-stages that read it, its model presets build what they name, the values its
-yaml anchors tie together agree, and its commented-out options work once
-uncommented, as the file invites
+stages that read it, its model presets build what they name, the keys it ties
+to another by interpolation agree with it and follow it, and its commented-out
+options work once uncommented, as the file invites
 """
 
 import importlib
@@ -16,7 +16,7 @@ import types
 import pytest
 import torch as t
 from helpers import base_training_cfg, default_cfg, write_cfg
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 from transformers import AutoConfig, TrainingArguments
 from transformers.utils import is_torch_bf16_gpu_available
 
@@ -152,31 +152,71 @@ def test_each_preset_builds_a_model_with_its_model_args(name, tmp_path):
     )
 
 
-# ------------------------------------------- the values the anchors tie together
+# ---------------------------------------------- the values the yamls tie together
+
+# each a key and the keys that name it (`${run_name}`), with a value to override
+# it with: the run is named alike for the output, wandb and hf; the training
+# loss emphasizes the tokens of interest, and scoring scores them; and
+# extraction lays its `--all-times` features out over as many positions as it
+# reads, which it has to, since a row read past `max_seq_len` doesn't fit
+TIED = [
+    ("training", ["run_name", "wandb.run_name", "training_args.run_name"], "x"),
+    (
+        "training",
+        ["tokens_of_interest", "balanced_toi_loss.tokens_of_interest"],
+        ["DSCG//*"],
+    ),
+    ("extraction", ["max_seq_len", "extract.max_len"], 1024),
+    ("scoring", ["max_seq_len", "score.max_len"], 1024),
+    ("scoring", ["tokens_of_interest", "score.target_tokens"], ["DSCG//*"]),
+]
+
+
+TIED_IDS = [f"{name}:{'='.join(paths)}" for name, paths, _ in TIED]
+
+
+def packaged_stage(name: str) -> type[Configurable]:
+    """a stage reading the packaged `name`.yaml, as one does given no config"""
+    return type("Stage", (Configurable,), {"default_file": f"{name}.yaml"})
+
+
+def plain(cfg: DictConfig, paths: list[str]) -> dict:
+    """the value at each of `paths` in `cfg`, as plain python"""
+    values = {path: OmegaConf.select(cfg, path) for path in paths}
+    return {
+        path: OmegaConf.to_container(v) if OmegaConf.is_config(v) else v
+        for path, v in values.items()
+    }
 
 
 @pytest.mark.parametrize(
-    "name, paths",
-    [
-        ("training", ["run_name", "wandb.run_name", "training_args.run_name"]),
-        ("training", ["tokens_of_interest", "balanced_toi_loss.tokens_of_interest"]),
-        ("extraction", ["max_seq_len", "extract.max_len"]),
-        ("scoring", ["max_seq_len", "score.max_len"]),
-        ("scoring", ["tokens_of_interest", "score.target_tokens"]),
-    ],
-    ids=lambda x: x if isinstance(x, str) else "=".join(x),
+    "name, paths", [(name, paths) for name, paths, _ in TIED], ids=TIED_IDS
 )
 def test_the_values_a_packaged_yaml_ties_together_agree(name, paths):
-    """
-    each set an anchor and its aliases in the yaml: the run is named alike for
-    the output, wandb and hf; the training loss emphasizes the tokens of
-    interest, and scoring scores them; and extraction lays its `--all-times`
-    features out over as many positions as it reads, which it has to, since a
-    row read past `max_seq_len` doesn't fit
-    """
     cfg = OmegaConf.create(PACKAGED[name])
     values = [OmegaConf.select(cfg, path) for path in paths]
     assert all(value == values[0] for value in values[1:]), dict(zip(paths, values))
+
+
+@pytest.mark.parametrize("name, paths, value", TIED, ids=TIED_IDS)
+def test_the_values_a_packaged_yaml_ties_together_follow_an_override(
+    name, paths, value
+):
+    """
+    an override of the key the others name moves them all: they were yaml
+    aliases once, copied as the file was read, and so stayed behind
+    """
+    cfg = packaged_stage(name)(overrides=[f"{paths[0]}={json.dumps(value)}"]).cfg
+    assert plain(cfg, paths) == dict.fromkeys(paths, value)
+
+
+@pytest.mark.parametrize("name, paths, value", TIED, ids=TIED_IDS)
+def test_a_key_tied_to_another_can_still_be_set_alone(name, paths, value):
+    """overriding a key that names another sets that key, and only it"""
+    default = plain(OmegaConf.create(PACKAGED[name]), paths)
+    for path in paths[1:]:
+        cfg = packaged_stage(name)(overrides=[f"{path}={json.dumps(value)}"]).cfg
+        assert plain(cfg, paths) == default | {path: value}
 
 
 # ---------------------------------------------------- the commented-out options

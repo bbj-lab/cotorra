@@ -10,7 +10,7 @@ import numpy as np
 import polars as pl
 import pytest
 import xgboost as xgb
-from helpers import LIBOMP_HINT, base_scoring_cfg, write_cfg
+from helpers import LIBOMP_HINT, ONE_CLASS_TO_FIT, base_scoring_cfg, relabel, write_cfg
 from sklearn import linear_model, neighbors, pipeline
 from sklearn.metrics import roc_auc_score
 
@@ -323,6 +323,83 @@ def test_an_estimator_type_member_selects_its_own_estimator(
     assert ("eval_metric" in fit_spy["fit_kwargs"]) == (
         member is EstimatorType.lightgbm
     )
+
+
+# ------------------------------------------------------------ degenerate outcomes
+
+
+@pytest.fixture
+def scorer_copy(scorer_data, tmp_path) -> pathlib.Path:
+    """`scorer_data` copied, to relabel without touching the module's"""
+    return pathlib.Path(shutil.copytree(scorer_data, tmp_path / "copy"))
+
+
+@pytest.mark.parametrize("label", ["past", "future"])
+@pytest.mark.parametrize("split", ["train", "tuning", "held_out"])
+def test_an_outcome_a_split_has_no_label_for_is_skipped_with_a_warning(
+    scorer_copy, fake_model_home, target_token, split, label, logged_warnings
+):
+    """
+    cocoa's `winnow` labels only its `outcome_tokens`, so a vocabulary token
+    the scoring patterns match can lack them (a shipped target,
+    `ASMT//cam_total_yes`, on some data); scoring it raised polars'
+    `ColumnNotFoundError`, and the outcomes scored before it were lost
+    """
+    labeled = make_scorer(scorer_copy, fake_model_home).grokked_outcome_tokens
+    path = scorer_copy / f"{split}_for_inference.parquet"
+    pl.read_parquet(path).drop(f"{target_token}_{label}").write_parquet(path)
+
+    scorer = make_scorer(scorer_copy, fake_model_home)
+    assert scorer.grokked_outcome_tokens == [t for t in labeled if t != target_token]
+    assert any(m.startswith(f"Skipping ['{target_token}']") for m in logged_warnings)
+    assert f"{target_token}_rep_score" not in scorer.score()
+
+
+@pytest.mark.parametrize("estimator_type", sorted(EXPECTED_ESTIMATOR))
+@pytest.mark.parametrize(
+    "column, value, why", ONE_CLASS_TO_FIT.values(), ids=ONE_CLASS_TO_FIT
+)
+def test_an_outcome_of_one_class_to_fit_is_scored_nan_with_a_warning(
+    scorer_copy,
+    fake_model_home,
+    target_token,
+    estimator_type,
+    column,
+    value,
+    why,
+    fit_spy,
+    logged_warnings,
+):
+    """
+    rather than fit: on one class, or none, logistic regression and (on an
+    outcome that always comes) XGBoost raised, k-NN's single column of
+    probabilities failed to index, and LightGBM scored a constant, as for
+    `XFR-IN//icu` on some data, which every train row whose past lacks it has
+    """
+    relabel(scorer_copy, "train", **{f"{target_token}_{column}": value})
+    scores = make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
+        target_token=target_token
+    )
+    held_out = pl.read_parquet(scorer_copy / "held_out_for_inference.parquet")
+    assert scores.shape == (held_out.height,) and np.isnan(scores).all()
+    assert "chosen" not in fit_spy  # nothing was fit
+    assert f"Scoring {target_token} nan, fitting nothing: {why}" in logged_warnings
+
+
+@pytest.mark.parametrize("estimator_type", sorted(EVAL_KWARGS))
+def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
+    scorer_copy, fake_model_home, target_token, estimator_type, fit_spy
+):
+    """
+    where every tuning row's past holds the outcome: an empty eval set, which
+    lightgbm refuses, and which the boosters would only have reported on
+    """
+    relabel(scorer_copy, "tuning", **{f"{target_token}_past": True})
+    make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
+        target_token=target_token
+    )
+    assert fit_spy["chosen"] == EXPECTED_ESTIMATOR[estimator_type]
+    assert fit_spy["fit_kwargs"] == []
 
 
 def test_a_scorer_without_its_directories_is_refused_by_name(tmp_path):

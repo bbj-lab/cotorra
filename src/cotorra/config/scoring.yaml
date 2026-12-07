@@ -1,8 +1,8 @@
 %YAML 1.2
 ---
-max_seq_len: !!int &max_len 4096
+max_seq_len: !!int 4096
 
-tokens_of_interest: &tois
+tokens_of_interest:
   - XFR-IN//icu
   - RESP//imv
   - DSCG//expired
@@ -10,9 +10,9 @@ tokens_of_interest: &tois
   - LABEL//*
 
 score:
-  max_len: *max_len
+  max_len: ${max_seq_len}
   n_samp: !!int 100 # MC samples per input per trajectory type
-  target_tokens: *tois # token-based outcomes of interest
+  target_tokens: ${tokens_of_interest} # token-based outcomes of interest
   end_tokens: # tokens that naturally terminate a sequence
     - EOS
   suppressed_tokens: [] # tokens to suppress (e.g. PAD) via logit bias

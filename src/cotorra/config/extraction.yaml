@@ -1,9 +1,9 @@
 %YAML 1.2
 ---
-max_seq_len: !!int &max_len 4096
+max_seq_len: !!int 4096
 
 extract:
-  max_len: *max_len
+  max_len: ${max_seq_len}
   batch_size: !!int 64
   shard_size: !!int 10000 # number of samples per shard when saving extracted features
 

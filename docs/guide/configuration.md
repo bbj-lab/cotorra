@@ -50,13 +50,21 @@ A few things to know:
   `time_based_rope`, `balanced_toi_loss` and the `*_objective` heads switch on
   when present, even when empty: `tte_objective=` trains the TTE head with its
   defaults. Delete a block with `~` to switch it off.
-- YAML anchors make copies, not links. The packaged configs copy `run_name`,
-  `max_seq_len` and `tokens_of_interest` into other blocks, so `run_name=foo`
-  renames the model to `mdl-foo` but leaves `wandb.run_name` and
-  `training_args.run_name` as they were. Override each copy you mean to change.
-- `${...}` interpolations resolve after the overrides, so with the packaged
-  `model_presets`, `'model=${model_presets.qwen_3}'` selects another preset, and
-  a later `model.model_args` override edits that selection.
+- `${...}` interpolations resolve after the overrides, which is how the packaged
+  configs tie keys together: `wandb.run_name` and `training_args.run_name` are
+  `${run_name}`, `balanced_toi_loss.tokens_of_interest` and `score.target_tokens`
+  are `${tokens_of_interest}`, and `extract.max_len` and `score.max_len` are
+  `${max_seq_len}`. So `run_name=foo` names the model `mdl-foo` and the run `foo`
+  for Weights & Biases and Hugging Face too, while `training_args.run_name=bar`
+  renames the run for both and leaves the model's name alone. (Hugging Face
+  passes that name to Weights & Biases, so `wandb.run_name` counts only when
+  `training_args.run_name` is unset.) The model saved keeps the resolved values
+  in its `mdl-<run_name>-training.yaml`.
+- With the packaged `model_presets`, `'model=${model_presets.qwen_3}'` selects
+  another preset, and a later `model.model_args` override edits that selection.
+  YAML anchors, by contrast, copy as the file is read: the packaged
+  `model: *llama_32` is a copy of that preset, so edit `model`, not
+  `model_presets`.
 - Quote anything containing `$`, which the shell would otherwise expand, and, in
   zsh, anything starting with `~`, which zsh reads as a directory name and fails
   on.

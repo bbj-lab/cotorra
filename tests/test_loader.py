@@ -3,6 +3,7 @@
 """tests for cotorra.loader.Loader"""
 
 import math
+import pathlib
 import shutil
 import time
 
@@ -88,6 +89,61 @@ def test_derived_split_caches_are_regenerated_when_tokens_are_newer(
 
     Loader(training_cfg=cfg_path, processed_data_home=home)
     assert cache.stat().st_mtime > before
+
+
+def test_derived_split_caches_are_moved_into_place_once_written_whole(
+    processed, tmp_path, monkeypatch
+):
+    """
+    so that a process reading one meanwhile -- another job's on the same data
+    -- finds it whole: written in place, as every process under `torchrun`
+    wrote them at once, a cache read part-written was unreadable (polars:
+    `Couldn't deserialize thrift`). A write that fails leaves the old cache
+    """
+    home = tmp_path / "processed"
+    shutil.copytree(processed, home)
+    cfg_path = write_cfg(tmp_path / "training.yaml", base_training_cfg())
+    Loader(training_cfg=cfg_path, processed_data_home=home)  # caches to replace
+    caches = [
+        home / f"{s}_tokens_times.parquet" for s in ("train", "tuning", "held_out")
+    ]
+
+    def stale() -> dict[pathlib.Path, bytes]:
+        """the caches' bytes, before `tokens_times.parquet` is made newer"""
+        old = {cache: cache.read_bytes() for cache in caches}
+        time.sleep(0.01)  # coarser than the filesystem's mtime resolution
+        (home / "tokens_times.parquet").touch()
+        return old
+
+    sink, sunk, old = pl.LazyFrame.sink_parquet, [], stale()
+
+    def spy(self, path, *args, **kwargs):
+        sunk.append(path := pathlib.Path(path))
+        assert path.suffix == ".part", path  # not the cache itself
+        # the cache it's for, as `.<cache>.<random>.part` names it, still the old
+        cache = home / path.name.removeprefix(".").rsplit(".", 2)[0]
+        assert cache.read_bytes() == old[cache]
+        return sink(self, path, *args, **kwargs)
+
+    monkeypatch.setattr(pl.LazyFrame, "sink_parquet", spy)
+    Loader(training_cfg=cfg_path, processed_data_home=home)
+    assert [(p.parent, p.suffix) for p in sunk] == [(home, ".part")] * 3
+    assert not any(p.exists() for p in sunk)
+    assert all(
+        cache.stat().st_mtime > home.joinpath("tokens_times.parquet").stat().st_mtime
+        for cache in caches
+    )
+
+    def fail(self, path, *args, **kwargs):
+        pathlib.Path(path).write_bytes(b"half a parquet")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pl.LazyFrame, "sink_parquet", fail)
+    old = stale()
+    with pytest.raises(OSError, match="disk full"):
+        Loader(training_cfg=cfg_path, processed_data_home=home)
+    assert {cache: cache.read_bytes() for cache in caches} == old
+    assert not list(home.glob(".*.part"))
 
 
 def test_reads_a_vocabulary_past_omegaconfs_yaml_node_limit(processed, tmp_path):

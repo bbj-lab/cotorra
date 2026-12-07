@@ -171,3 +171,31 @@ def test_summarize_preds_summarizes_the_methods_it_is_told_of(
     methods = [m for m in capture.messages if m.startswith("method=")]
     assert methods == ["method='counts'"] * 2
     assert len(fast_bootstrap) == 2
+
+
+def test_summarize_preds_passes_over_a_token_without_labels(
+    preds_df, logger, capture, fast_bootstrap
+):
+    """
+    which generative scoring scores all the same, unable to tell whose past
+    holds it; its summary raised polars' `ColumnNotFoundError`, after the scores
+    were written, and the tokens after it went unsummarized
+    """
+    df = preds_df.with_columns(pl.col("foo//bar_rep_score").alias("foo//baz_rep_score"))
+    logger.summarize_preds(df, ["foo//baz", "foo//bar"])
+    assert "No `foo//baz_past` and `foo//baz_future` labels to summarize." in (
+        capture.messages
+    )
+    assert len(fast_bootstrap) == 1  # foo//bar's
+    assert any(m.startswith("roc_auc") for m in capture.messages)
+
+
+def test_summarize_preds_passes_over_scores_none_of_which_is_finite(
+    preds_df, logger, capture, fast_bootstrap
+):
+    """as a scorer writes for an outcome it could fit nothing to, whose
+    intervals would otherwise be a constant's, the nans read as zeros"""
+    df = preds_df.with_columns(pl.lit(float("nan")).alias("foo//bar_rep_score"))
+    logger.summarize_preds(df, ["foo//bar"])
+    assert "No finite rep estimates for foo//bar." in capture.messages
+    assert fast_bootstrap == []

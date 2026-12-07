@@ -958,6 +958,53 @@ def test_verbose_save_all_summarizes_the_scores_it_writes(
     assert set(columns) <= set(pl.read_parquet(scorer.output_home).columns)
 
 
+@pytest.fixture(scope="module")
+def unlabeled(held_out, tokenizer_cfg) -> str:
+    """a code in the vocabulary that the held-out split has no labels for, as
+    cocoa's `winnow` labels only its `outcome_tokens`"""
+    for name in tokenizer_cfg.lookup:
+        if "//" in name and f"{name}_past" not in held_out.columns:
+            return name
+    pytest.fail("the synthetic held-out split labels every code")
+
+
+def test_verbose_save_all_scores_an_outcome_without_labels_but_passes_it_over(
+    processed, target_token, unlabeled, tmp_path, monkeypatch, logged_warnings
+):
+    """
+    scored, for every held-out row, since nothing says whose past holds it, but
+    not summarized: `summarize_preds` raised polars' `ColumnNotFoundError` on
+    it, its scores already written, and left the outcomes after it unsummarized
+    """
+    monkeypatch.setattr(scorer_generative, "create_engine", lambda **_: None)
+    # the labeled outcome's intervals aren't what's tested, and take a while
+    monkeypatch.setattr(cotorra.logger, "bootstrap_ci", lambda *_, **__: {})
+    cfg = base_scoring_cfg(score={"target_tokens": [unlabeled, target_token]})
+    scorer = scorer_generative.GenerativeScorer(
+        scoring_cfg=write_cfg(tmp_path / "scoring.yaml", cfg),
+        processed_data_home=processed,
+        model_home=tmp_path / "mdl-stub",
+        output_home=tmp_path,
+    )
+    assert set(scorer.grokked_outcome_tokens) == {unlabeled, target_token}
+    columns = [
+        f"{name}_{m}_score" for name in scorer.grokked_outcome_tokens for m in SCORES
+    ]
+    future = scorer.ds[f"{target_token}_future"].to_numpy().astype(float)
+
+    async def score():
+        return {column: future for column in columns}
+
+    scorer.score = score
+    scorer.save_all(verbose=True)
+
+    assert set(columns) <= set(pl.read_parquet(scorer.output_home).columns)
+    assert (
+        f"No `{unlabeled}_past` and `{unlabeled}_future` labels to summarize."
+        in logged_warnings
+    )
+
+
 @pytest.mark.parametrize(
     "blocks, methods",
     [

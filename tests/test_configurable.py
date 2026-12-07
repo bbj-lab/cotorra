@@ -7,6 +7,7 @@ import shutil
 import pytest
 from helpers import pad_vocabulary
 from omegaconf import OmegaConf
+from omegaconf.errors import InterpolationKeyError
 
 from cotorra.configurable import Configurable, load_yaml
 from cotorra.logger import Logger
@@ -170,6 +171,32 @@ def test_an_interpolated_preset_can_be_swapped_in_and_then_edited():
 def test_overrides_apply_in_order_and_kwargs_override_them():
     assert _WithDefault(overrides=["n_epochs=2", "n_epochs=3"]).cfg.n_epochs == 3
     assert _WithDefault(overrides=["n_epochs=2"], n_epochs=5).cfg.n_epochs == 5
+
+
+def test_an_interpolation_follows_the_key_it_names_however_that_is_set(tmp_path):
+    """
+    resolved once the file, the overrides and the kwargs are all in, so that a
+    key naming another takes that one's last value; and resolved in place, so
+    that the config holds plain values from then on, as it's saved beside a
+    model and handed to hf and wandb
+    """
+    path = tmp_path / "cfg.yaml"
+    path.write_text("n: 1\nblock:\n  same: ${n}\n  label: run-${n}\n")
+    assert Configurable(path).cfg.block.same == 1
+    assert Configurable(path, overrides=["n=2"]).cfg.block.same == 2
+    cfg = Configurable(path, overrides=["n=2"], n=3).cfg
+    assert OmegaConf.to_container(cfg) == {
+        "n": 3,
+        "block": {"same": 3, "label": "run-3"},
+    }
+
+
+def test_an_interpolation_left_without_the_key_it_names_fails_at_once(tmp_path):
+    """rather than wherever the key is first read, maybe after training"""
+    path = tmp_path / "cfg.yaml"
+    path.write_text("n: 1\nblock:\n  same: ${n}\n")
+    with pytest.raises(InterpolationKeyError, match="'n' not found"):
+        Configurable(path, overrides=["~n"])
 
 
 def test_a_loaded_config_is_taken_as_is_and_left_untouched():

@@ -11,6 +11,7 @@ import pathlib
 import shutil
 import tempfile
 
+import polars as pl
 from omegaconf import OmegaConf
 
 # On macOS the LightGBM and XGBoost wheels link `@rpath/libomp.dylib`, which
@@ -26,6 +27,29 @@ LIBOMP_HINT = (
     "(under a debugger or COTORRA_OPENMP_RERUN), so set DYLD_LIBRARY_PATH="
     "<venv>/lib/python3.*/site-packages/torch/lib before starting pytest"
 )
+
+# an outcome's train labels rewritten to give an estimator fewer than two
+# classes to fit, as `relabel` takes them: the column set alike on every row,
+# its value, and why `util.unfittable` says no estimator can be fit
+ONE_CLASS_TO_FIT = {
+    "always": (
+        "future",
+        True,
+        "every train row whose past lacks it goes on to have it",
+    ),
+    "never": ("future", False, "no train row whose past lacks it goes on to have it"),
+    "no-rows": ("past", True, "no train row's past lacks it"),
+}
+
+
+def relabel(home: pathlib.Path, split: str, **columns: object) -> None:
+    """rewrites `split`'s inference table in `home` with `columns` replaced,
+    each a polars expression or a value for every row"""
+    path = home / f"{split}_for_inference.parquet"
+    pl.read_parquet(path).with_columns(
+        **{k: v if isinstance(v, pl.Expr) else pl.lit(v) for k, v in columns.items()}
+    ).write_parquet(path)
+
 
 # a bare model config naming only `model_type`: everything else is filled in
 # from `LlamaConfig`'s own defaults and then overridden by `model_args` below,

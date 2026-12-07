@@ -65,13 +65,18 @@ that specifies:
   built with, e.g. `sdpa`, `eager` or, with
   [flash-attn](https://github.com/Dao-AILab/flash-attention) installed,
   `flash_attention_2` (default: transformers' own choice, usually `sdpa`).
-- **run_name**: Name for the current run (referenced by `wandb` and
-  `training_args`).
-- **tokens_of_interest**: List of special tokens to upweight during training
-  (referenced by loss config). Supports patterns specified with fnmatch.
+- **run_name**: Name for the current run, and for the model saved,
+  `mdl-<run_name>/`. The bundled config's `wandb.run_name` and
+  `training_args.run_name` are `${run_name}`, so they follow it.
+- **tokens_of_interest**: List of special tokens to upweight during training,
+  which the bundled config's `balanced_toi_loss.tokens_of_interest` follows
+  (`${tokens_of_interest}`). Supports patterns specified with fnmatch.
 - **wandb**:
     - **project**: Weights & Biases project name for experiment tracking.
-    - **run_name**: Name for the current run.
+    - **run_name**: Name for the Weights & Biases run, used only when
+      `training_args.run_name` is unset, since Hugging Face passes that one to
+      W&B instead (the bundled config sets both to `${run_name}`). A config
+      without a top-level `run_name` names the model by it.
 - **custom_loss**: Boolean flag to enable custom loss functions, the two terms
   below (default: `false`; the bundled config uses `true`).
 - **quantile_token_loss** _(optional)_: Teaches the model that a code's quantile
@@ -89,8 +94,8 @@ that specifies:
   next token is one of them (scored with the total probability the model puts on
   them). Like cross-entropy, it's minimized by the true probabilities, so it
   doesn't make those tokens likelier.
-    - **tokens_of_interest**: List of token labels in the set. Supports patterns
-      specified with fnmatch.
+    - **tokens_of_interest**: List of token labels in the set (the bundled
+      config: `${tokens_of_interest}`). Supports patterns specified with fnmatch.
     - **bce_weight**: Weight multiplier for the term (default: `1.0`; the bundled
       config uses `20.0`).
 
@@ -195,6 +200,24 @@ individual `model_args` entries as needed.
 > [training.yaml](https://github.com/bbj-lab/cotorra/blob/main/src/cotorra/config/training.yaml) file to control the frequency
 > of checkpointing.
 <!-- prettier-ignore-end -->
+
+## Across GPUs
+
+One process that sees several GPUs trains on them all with `nn.DataParallel`. For
+a process per GPU, launch `cotorra train` or `cotorra tune` with `torchrun` (or
+`accelerate launch`):
+
+```sh
+torchrun --nproc_per_node 4 --no-python cotorra train -p processed/ -o output/
+```
+
+The first process builds the loader's split caches and the datasets while the
+others wait, and it alone saves the model and its configuration. With
+`training_args.save_on_each_node: true`, for nodes that share no filesystem, the
+first process on each node does both. `cotorra tune` runs its Optuna study in the
+first process, and every process trains each trial. Trials aren't pruned across
+processes, so each one runs to the end. `packing: pad` doesn't yet train across
+processes (see [Packing records](packing.md)).
 
 ## Outputs
 

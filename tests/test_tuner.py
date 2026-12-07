@@ -4,8 +4,10 @@
 
 import optuna
 import pytest
+import torch as t
 from helpers import base_training_cfg, default_cfg, write_cfg
 from omegaconf import OmegaConf
+from transformers import TrainingArguments
 from transformers.trainer_utils import BestRun
 
 from cotorra.tuner import DEFAULT_HP_SPACE, Tuner, _PruneTrialCheckpoints
@@ -210,6 +212,28 @@ def test_prune_warmup_evals_hands_the_search_a_median_pruner_that_waits(
     assert "pruner" not in searched_with(tuner, monkeypatch)
 
 
+@pytest.mark.parametrize("warmup", [None, 3], ids=["default", "prune_warmup_evals"])
+def test_trials_are_not_pruned_across_processes(
+    warmup, processed, tmp_path, monkeypatch, logged_warnings
+):
+    """
+    under `torchrun`, hf stops a pruned trial in the first process alone, which
+    goes on to the next trial while the others train on, and the search hung
+    at its first pruned trial (the shipped 10 trials can prune from the 6th)
+    """
+    tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 2}
+    if warmup is not None:
+        tuning_args["prune_warmup_evals"] = warmup
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    monkeypatch.setattr(TrainingArguments, "world_size", property(lambda _: 2))
+    searched = searched_with(tuner, monkeypatch)
+    assert isinstance(searched["pruner"], optuna.pruners.NopPruner)
+    assert logged_warnings == [
+        "Trials aren't pruned across processes: hf can stop a trial in the first "
+        "process alone"
+    ]
+
+
 @pytest.mark.parametrize("how", ["absent", "empty"])
 def test_without_a_space_the_search_samples_the_default_one(
     how, processed, tmp_path, monkeypatch
@@ -263,6 +287,56 @@ def test_the_best_trials_hyperparameters_train_the_model_it_saves(
     assert (tmp_path / "out" / "mdl-test-run" / "config.json").is_file()
     saved = OmegaConf.load(tmp_path / "out" / "mdl-test-run-tuning.yaml")
     assert saved == tuner.cfg and saved.n_epochs == 2
+
+
+@pytest.mark.parametrize("saves", [True, False], ids=["saving", "other"])
+def test_only_the_process_that_saves_writes_the_tuned_model_and_its_config(
+    saves, processed, tmp_path, monkeypatch
+):
+    """across processes (`torchrun`), each holds the same model, which every one
+    used to save, over the others; now the one hf saves checkpoints from does"""
+    tuner = tuner_with(
+        processed, tmp_path, {"direction": "minimize", "backend": "optuna"}
+    )
+    best = BestRun(run_id="1", objective=1.0, hyperparameters={})
+    monkeypatch.setattr(tuner.trainer, "hyperparameter_search", lambda **_: best)
+    monkeypatch.setattr(tuner.trainer, "train", lambda **_: None)
+    monkeypatch.setattr(TrainingArguments, "should_save", property(lambda _: saves))
+    tuner.train()
+    assert (tmp_path / "out" / "mdl-test-run").is_dir() == saves
+    assert (tmp_path / "out" / "mdl-test-run-tuning.yaml").is_file() == saves
+
+
+def test_a_process_the_search_hands_no_trial_trains_the_one_shared_with_it(
+    processed, tmp_path, monkeypatch
+):
+    """
+    across processes, hf runs the optuna study in the first alone, and hands
+    the others None for its best trial, whose hyperparameters they then failed
+    to read; the first broadcasts it, and each trains the model with it
+    """
+    tuner = tuner_with(
+        processed, tmp_path, {"direction": "minimize", "backend": "optuna"}
+    )
+    best = BestRun(run_id="1", objective=1.5, hyperparameters={"learning_rate": 3e-4})
+    monkeypatch.setattr(tuner.trainer, "hyperparameter_search", lambda **_: None)
+    broadcast = []
+
+    def receive(objects, src):  # as a process other than the first does
+        broadcast.append((list(objects), src))
+        objects[0] = best
+
+    monkeypatch.setattr(t.distributed, "broadcast_object_list", receive)
+    monkeypatch.setattr(TrainingArguments, "world_size", property(lambda _: 2))
+    trained_with = []
+    monkeypatch.setattr(
+        tuner.trainer,
+        "train",
+        lambda **_: trained_with.append(tuner.trainer.args.learning_rate),
+    )
+    tuner.train()
+    assert broadcast == [([None], 0)]
+    assert trained_with == [3e-4]
 
 
 def test_tuning_verbosely_summarizes_the_tuned_model(processed, tmp_path, monkeypatch):

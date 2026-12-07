@@ -6,12 +6,14 @@ utility functions
 
 import collections.abc
 import itertools
+import logging
 import typing
 import warnings
 
 import datasets as ds
 import joblib as jl
 import numpy as np
+import polars as pl
 from sklearn import metrics as skl_mets
 
 Generator: typing.TypeAlias = np.random._generator.Generator
@@ -287,6 +289,44 @@ def token_budget_batches(
             first = max(range(len(batches)), key=lambda i: lengths[batches[i]].max())
             batches.insert(0, batches.pop(first))
     return batches
+
+
+def labeled_outcomes(
+    tokens: collections.abc.Sequence[str],
+    tables: collections.abc.Iterable[pl.LazyFrame],
+    logger: logging.Logger,
+) -> list[str]:
+    """
+    those of `tokens`, the outcomes a scorer is asked for, that every one of
+    `tables`, a split's inference table each, labels with a `<token>_past` and a
+    `<token>_future` column, which an estimator is fit to and scored on; warns
+    of the rest, which cocoa's `winnow` labels only among its `outcome_tokens`
+    """
+    names = [set(table.collect_schema().names()) for table in tables]
+    labeled = [
+        tt for tt in tokens if all({f"{tt}_past", f"{tt}_future"} <= n for n in names)
+    ]
+    if skipped := [tt for tt in tokens if tt not in labeled]:
+        logger.warning(
+            f"Skipping {skipped}: some split's inference table has no `<token>_past` "
+            "or `<token>_future` column for them"
+        )
+    return labeled
+
+
+def unfittable(y: np.ndarray) -> str | None:
+    """
+    why no estimator can be fit to `y`, an outcome's labels on the train rows
+    whose past lacks it, when none can: on fewer than two classes, logistic
+    regression refuses to fit, k-NN gives a single column of probabilities,
+    XGBoost refuses an outcome that always comes, and LightGBM fits a constant
+    """
+    if np.unique(y).size > 1:
+        return None
+    if not y.size:
+        return "no train row's past lacks it"
+    every = "every" if y.all() else "no"
+    return f"{every} train row whose past lacks it goes on to have it"
 
 
 def pr_auc_score(y_true: np.ndarray, y_score: np.ndarray) -> float:

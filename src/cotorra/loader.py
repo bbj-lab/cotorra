@@ -5,7 +5,9 @@ load data and prepare for training / evaluation
 """
 
 import collections.abc
+import os
 import pathlib
+import uuid
 
 import datasets as ds
 import numpy as np
@@ -62,6 +64,21 @@ def record_weights(counts: np.ndarray | collections.abc.Sequence[int]) -> np.nda
     scored = counts > 0
     mean = counts[scored].mean() if scored.any() else 0.0
     return np.divide(mean, counts, out=np.zeros_like(counts), where=scored)
+
+
+def sink_whole(frame: pl.LazyFrame, path: pathlib.Path) -> None:
+    """
+    sinks `frame` to the parquet file `path` by way of a file of its own beside
+    it, moved into place once written, so that a process reading `path`
+    meanwhile, another job's on the same data, finds the old file or the new
+    one whole, never one half written
+    """
+    part = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
+    try:
+        frame.sink_parquet(part)
+        os.replace(part, path)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def weigh_records(
@@ -136,8 +153,8 @@ class Loader(Configurable):
             )
             to_split = self.tokens_times.join(self.subject_splits, on="subject_id")
             for s in self.splits:
-                to_split.filter(pl.col("split") == s).drop("split").sink_parquet(
-                    tt_split[s]
+                sink_whole(
+                    to_split.filter(pl.col("split") == s).drop("split"), tt_split[s]
                 )
 
         dataset = ds.load_dataset(

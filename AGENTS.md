@@ -143,8 +143,10 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   `self.cfg` in three layers, each overriding the last: (1) the user's config
   file, or the packaged `default_file` only when none is passed (a `DictConfig`
   is copied as is); (2) the CLI's trailing `overrides`; (3) non-`None`
-  constructor kwargs. A passed file _replaces_ the default rather than merging,
-  so a key it omits is absent (hence the backward-compatibility rule below).
+  constructor kwargs. Then it resolves `${...}` interpolations in place, so a key
+  naming another follows all three, and the saved `-training.yaml`, HF, and wandb
+  see plain values. A passed file _replaces_ the default rather than merging, so
+  a key it omits is absent (hence the backward-compatibility rule below).
 - **Overrides** (`apply_overrides`, shared with cocoa): `key=value` sets or adds
   a key (so a typo adds a stray key), `~key` deletes one, a leading `+`/`++` is
   ignored. `time_based_rope`, `quantile_token_loss`, `balanced_toi_loss`, and the
@@ -155,7 +157,9 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   `self.cfg`**, never the config path, or overrides and kwargs are silently lost.
 - **Packaged configs are the source of truth for defaults**, documented
   key-by-key in the user guide. `training.yaml` defines `model_presets` (YAML
-  anchors) and picks one with `model:`.
+  anchors) and picks one with `model:`. Tie a key to another with `${key}`
+  (`extract.max_len: ${max_seq_len}`), never a YAML alias, which copies the value
+  as the file is read, so an override of the anchor leaves it behind.
 - **Heads** ([model.py](src/cotorra/model.py)): a model is a backbone plus any
   combination of the `Head` subclasses in `HEADS` (`tte`, `tnt`, `disposition`),
   all in one class, `CotorraForCausalLM`. A head's `name` keys its
@@ -392,6 +396,14 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   library. CI never runs macOS; only `test_openmp.py`'s fakes cover it.
 - **`--resume-from-checkpoint` is safe to pass unconditionally**: with no
   checkpoint, training starts from scratch.
+- **Across processes (`torchrun`)**, `Trainer.__init__` builds the `Loader` and
+  its datasets in `TrainingArguments.main_process_first`, the `Loader` writes its
+  split caches whole (`sink_whole`), and only `args.should_save` saves.
+  `Tuner.train` broadcasts the best trial, which hf returns only to the first
+  process, and turns pruning off, since hf prunes in the first process alone and
+  the others hang. On macOS, `torchrun`'s processes each train alone on MPS; for
+  a real gloo process group, pass `training_args.use_cpu=true`, with
+  `--master_addr 127.0.0.1 --master_port <port>` and `GLOO_SOCKET_IFNAME=lo0`.
 - **Docs** build with [Zensical](https://zensical.org) from
   [zensical.toml](zensical.toml) (tombi, 4-space indents; tombi sorts keys only
   where a schema asks, and `[tool.tombi.schema]` turns schemas off, so keep a
