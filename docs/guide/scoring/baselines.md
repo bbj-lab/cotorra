@@ -1,3 +1,9 @@
+---
+description:
+    Score the same outcomes with no model, for a model's scores to be set
+    against, from bags of each timeline's past tokens or from tsfresh features.
+---
+
 # Baseline scoring
 
 <!-- prettier-ignore-start -->

@@ -6,7 +6,10 @@
     repo_url         = "https://github.com/bbj-lab/cotorra"
     site_description = "A configurable library for modeling tokenized event sequences"
     site_name        = "Cotorra"
-    site_url         = "https://cotorra.readthedocs.io/"
+    # roots each page's canonical link and the og:image and og:url of its social
+    # card, so it needs a version's path (a bare domain 404s); .readthedocs.yaml
+    # swaps in the url of the version it builds
+    site_url         = "https://cotorra.readthedocs.io/stable/"
 
     nav = [
         { "Home" = "index.md" },
@@ -41,7 +44,9 @@
 
     [project.theme]
         custom_dir = "overrides"
-        favicon    = "svg/emoji_u1f99c.svg"
+        # the logo's parrot as a png, since slack's image proxy refuses an svg,
+        # which leaves a link preview's icon broken
+        favicon    = "img/favicon.png"
         features   = [
             "navigation.instant",
             "navigation.tracking",
@@ -81,8 +86,8 @@
 
     [project.plugins.callouts]
 
-    # zensical doesn't implement this plugin yet (it's on its roadmap) and skips it
-    # until it does, so pages carry no "Last updated" line for now
+    # dates the "Last updated" line in each page's footer (partials/copyright.html)
+    # from git; zensical runs it from 0.1.3, and skips it before
     [project.plugins.git-revision-date-localized]
         fallback_to_build_date = true
 
@@ -98,3 +103,11 @@
             show_root_heading   = false
             show_root_toc_entry = false
             show_source         = true
+
+    # draws each page's social card, the image a link preview shows, from
+    # layouts/cotorra.yml (a layout must end in .yml, and a missing one only
+    # warns), and adds the open graph and twitter tags that point at it. on a
+    # cold cache (a first or --clean build) it fetches the cards' font from google
+    # fonts
+    [project.plugins.social]
+        cards_layout = "cotorra"

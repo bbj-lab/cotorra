@@ -1,3 +1,9 @@
+---
+description:
+    How training packs records into rows of max_seq_len tokens, end to end
+    (concat), whole by best-fit decreasing (bfd), or a record to a row (pad).
+---
+
 # Packing records
 
 <!-- prettier-ignore-start -->

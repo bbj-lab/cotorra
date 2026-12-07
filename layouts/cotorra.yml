@@ -1,0 +1,122 @@
+# the social card zensical draws for each docs page, the image a link preview
+# (slack, linkedin, …) shows, and the open graph and twitter tags that point at
+# it (see the social plugin in zensical.toml), in material for mkdocs' layout
+# format: https://squidfunk.github.io/mkdocs-material/setup/setting-up-social-cards/
+#
+# the colors are extra.css's, and the font is montserrat, the nearest match for
+# the docs' gotham on google fonts, where the plugin gets its fonts. the renderer
+# breaks text only at a space and cuts off a word wider than its layer rather
+# than shrinking it, so the title (64px over 548px) fits a word of up to 8.56 em
+# of montserrat bold: "Representation-" is 8.51, "Configuration" 7.29
+
+definitions:
+  # the nav sections holding the page, as "User Guide › Scoring" (zensical
+  # leaves page.ancestors empty here, hence the walk through config.nav, whose
+  # urls are source paths)
+  - &section |-
+    {%- set ns = namespace(trail="") -%}
+    {%- for top in config.nav -%}
+      {%- for item in top.children -%}
+        {%- for leaf in item.children or [item] -%}
+          {%- set src = leaf.url[:-3] -%}
+          {%- if src == "index" -%}{%- set url = "" -%}
+          {%- elif src.endswith("/index") -%}{%- set url = src[:-5] -%}
+          {%- else -%}{%- set url = src ~ "/" -%}{%- endif -%}
+          {%- if url == page.url -%}
+            {%- set ns.trail = top.title ~ (" › " ~ item.title if item.children) -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+    {%- endfor -%}
+    {{ ns.trail }}
+  # the page's title for the tags: its section's on a section's overview (rather
+  # than "Overview"), and the site's name on the home page
+  - &title |-
+    {%- set ns = namespace(title=page.meta.get("title", page.title)) -%}
+    {%- for top in config.nav -%}
+      {%- for item in top.children -%}
+        {%- for leaf in item.children or [item] -%}
+          {%- if leaf.is_index and leaf.url[:-8] == page.url -%}
+            {%- set ns.title = item.title if item.children else top.title -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+    {%- endfor -%}
+    {{ config.site_name if page.is_homepage else ns.title }}
+  # the page's title on the card, where a word of more than 12 characters breaks
+  # after its hyphens ("Representation-" / "Based")
+  - &card_title |-
+    {%- if not page.is_homepage -%}
+      {%- for word in page.meta.get("title", page.title).split(" ") -%}
+        {{ word.replace("-", "-\n") if word | length > 12 else word }}{{ " " if not loop.last }}
+      {%- endfor -%}
+    {%- endif -%}
+  - &description |-
+    {{ page.meta.get("description", config.site_description) }}
+
+tags:
+  og:type: website
+  og:site_name: "{{ config.site_name }}"
+  og:title: *title
+  og:description: *description
+  og:image: "{{ image.url }}"
+  og:image:type: "{{ image.type }}"
+  og:image:width: "{{ image.width }}"
+  og:image:height: "{{ image.height }}"
+  og:url: "{{ page.canonical_url }}"
+  twitter:card: summary_large_image
+  twitter:title: *title
+  twitter:description: *description
+  twitter:image: "{{ image.url }}"
+
+size: { width: 1200, height: 630 }
+layers:
+  # white, with the readme's parrot on the right and a maroon rule at the foot
+  - background:
+      color: "#ffffff"
+  - size: { width: 580, height: 580 }
+    offset: { x: 620, y: 16 }
+    background:
+      image: img/cotorra.png
+  - size: { width: 1200, height: 20 }
+    offset: { x: 0, y: 610 }
+    background:
+      color: "#800000" # maroon
+  # the home page: the site's name, large, over its description
+  - size: { width: 540, height: 130 }
+    offset: { x: 64, y: 176 }
+    typography:
+      content: "{{ config.site_name if page.is_homepage }}"
+      color: "#800000" # maroon
+      line: { amount: 1, height: 1.25 }
+      font: { family: Montserrat, style: Bold }
+  - size: { width: 500, height: 134 }
+    offset: { x: 64, y: 316 }
+    typography:
+      content: "{{ config.site_description if page.is_homepage }}"
+      color: "#737373" # dark greystone
+      line: { amount: 3, height: 1.4 }
+      font: { family: Montserrat, style: Medium }
+  # every other page: the site's name, the page's section, and its title
+  - size: { width: 540, height: 50 }
+    offset: { x: 64, y: 64 }
+    typography:
+      content: "{{ config.site_name if not page.is_homepage }}"
+      color: "#800000" # maroon
+      line: { amount: 1, height: 1.25 }
+      font: { family: Montserrat, style: Bold }
+  - size: { width: 540, height: 40 }
+    offset: { x: 64, y: 196 }
+    typography:
+      content: *section
+      color: "#737373" # dark greystone
+      line: { amount: 1, height: 1.25 }
+      font: { family: Montserrat, style: SemiBold }
+  - size: { width: 548, height: 221 }
+    offset: { x: 64, y: 244 }
+    typography:
+      content: *card_title
+      color: "#000000" # black
+      overflow: shrink # past three lines
+      line: { amount: 3, height: 1.15 }
+      font: { family: Montserrat, style: Bold }

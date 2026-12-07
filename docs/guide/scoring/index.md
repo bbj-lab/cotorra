@@ -1,3 +1,10 @@
+---
+description:
+    Three ways to score outcomes on held-out timelines, from extracted
+    representations, sampled trajectories, or a supervised head, and model-free
+    baselines.
+---
+
 # Scoring
 
 Scoring produces a score for each outcome of interest on the held-out split.

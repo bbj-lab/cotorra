@@ -1,3 +1,9 @@
+---
+description:
+    Train heads beside next-token prediction that predict the hours to a record's
+    end or to the next token, or the record's discharge disposition.
+---
+
 # Training secondary heads
 
 <!-- prettier-ignore-start -->

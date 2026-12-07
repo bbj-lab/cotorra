@@ -1,3 +1,10 @@
+---
+description:
+    Run a trained model over each split's inference contexts with cotorra
+    extract, writing hidden-state features, head predictions, and per-token
+    log-likelihoods.
+---
+
 # Extraction
 
 <!-- prettier-ignore-start -->

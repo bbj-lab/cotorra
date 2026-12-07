@@ -8,8 +8,8 @@ build:
   tools:
     python: "3.12"
   jobs:
-    # git-revision-date-localized needs full history; RTD clones shallow by default
-    # (zensical doesn't run that plugin yet; see zensical.toml)
+    # git-revision-date-localized (see zensical.toml) needs full history; RTD clones
+    # shallow by default
     post_checkout:
       - git fetch --unshallow || true
     # with neither a sphinx nor a mkdocs key, RTD makes no virtualenv and ignores
@@ -18,6 +18,11 @@ build:
       - pip install ".[docs]"
     build:
       html:
+        # zensical.toml can't read the environment, so the sed writes into site_url
+        # the canonical url of the version being built (…/latest/, …/stable/, or a
+        # pull request's preview), and the grep fails the build if it missed
+        - sed -i "s|^\( *site_url *= *\).*|\1\"${READTHEDOCS_CANONICAL_URL:?}\"|" zensical.toml
+        - grep "^ *site_url *= *\"$READTHEDOCS_CANONICAL_URL\"" zensical.toml
         - zensical build
     post_build:
       # Read the Docs publishes what's in $READTHEDOCS_OUTPUT/html

@@ -1,3 +1,9 @@
+---
+description:
+    Step-by-step guides, from an end-to-end run on the public MIMIC-IV demo to
+    the full development workflow and transfer learning across datasets.
+---
+
 # Recipes
 
 You want to:

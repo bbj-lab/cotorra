@@ -1,3 +1,9 @@
+---
+description:
+    Every cotorra command and its options, from train and tune through extract to
+    the rep-based, generative, and baseline scorers, with typical usage.
+---
+
 # CLI
 
 Cotorra ships a command-line interface, `cotorra`, that drives every stage of the

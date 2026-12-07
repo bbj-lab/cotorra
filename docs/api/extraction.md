@@ -1,3 +1,10 @@
+---
+description:
+    Reference for Extractor, which runs a trained model over inference contexts
+    and writes hidden-state features, head predictions, and per-token
+    log-likelihoods.
+---
+
 # Extraction
 
 The extraction stage runs a trained model over timelines and captures the

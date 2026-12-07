@@ -1,3 +1,9 @@
+---
+description:
+    The YAML config that drives each command, how to pass your own with -t, -e,
+    or -s, and how to change single keys on the command line.
+---
+
 # Configuration
 
 <!-- prettier-ignore-start -->

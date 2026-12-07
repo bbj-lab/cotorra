@@ -1,3 +1,10 @@
+---
+description:
+    The whole workflow on credentialed MIMIC-IV with the shipped configs, from
+    cocoa's pipeline through tuning to generative and representation-based
+    scores.
+---
+
 # Development workflow
 
 This recipe runs the whole workflow, tuning included, on MIMIC-IV with the
