@@ -1,0 +1,8 @@
+{% extends "base.html" %} {#- the social plugin writes layouts/cotorra.yml's
+twitter tags with property=, but slack appears to read twitter:card only with
+name= (as github writes it), and without it shows the card as a square thumbnail
+cropped from its middle rather than in full below the text, so the card's type
+goes in again here, on each page with a card (not the 404 page, which has no url)
+-#} {% block extrahead %} {% if page and page.canonical_url %}
+<meta name="twitter:card" content="summary_large_image" />
+{% endif %} {% endblock %}

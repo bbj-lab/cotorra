@@ -434,7 +434,10 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   before building. A layout must end in `.yml`; a missing one only warns. Card
   text wraps only at spaces and cuts off a word too wide for it, so look at
   `site/assets/images/social/` after adding a long nav title. The favicon is a
-  PNG because Slack's image proxy refuses SVGs. Each page's front-matter
+  PNG because Slack's image proxy refuses SVGs. Slack appears to show a card in
+  full only given a `twitter:card` written with `name=`, not the `property=` the
+  plugin writes, so [overrides/main.html](overrides/main.html) adds one; without
+  it Slack shows a square crop of the card. Each page's front-matter
   `description:` (a sentence of at most 160 characters, without `: `, as YAML
   reads that as a key) is its search snippet and preview text, so give a new page
   one; the home page takes `site_description`.
