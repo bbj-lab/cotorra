@@ -40,9 +40,10 @@ The syntax borrows from
 
 Overrides apply in order to the config file passed (or to the packaged default
 when none is), and training saves the result with the model, as
-`mdl-<run_name>-training.yaml`. Values are read as YAML: `1e-4` is a float,
-`[a, b]` a list (lists are replaced whole), and `{weight: 2.0}` a block, merged
-into any block already there.
+`mdl-<run_name>-training.yaml` (`mdl-<run_name>-tuning.yaml` from
+`cotorra tune`). Values are read as YAML: `1e-4` is a float, `[a, b]` a list
+(lists are replaced whole), and `{weight: 2.0}` a block, merged into any block
+already there.
 
 A few things to know:
 
@@ -59,7 +60,8 @@ A few things to know:
   renames the run for both and leaves the model's name alone. (Hugging Face
   passes that name to Weights & Biases, so `wandb.run_name` counts only when
   `training_args.run_name` is unset.) The model saved keeps the resolved values
-  in its `mdl-<run_name>-training.yaml`.
+  in its `mdl-<run_name>-training.yaml`, or `mdl-<run_name>-tuning.yaml` from
+  `cotorra tune`.
 - With the packaged `model_presets`, `'model=${model_presets.qwen_3}'` selects
   another preset, and a later `model.model_args` override edits that selection.
   YAML anchors, by contrast, copy as the file is read: the packaged

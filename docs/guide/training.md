@@ -225,4 +225,5 @@ processes (see [Packing records](packing.md)).
   HuggingFace format (via `save_pretrained`), ready to be passed as
   `--model-home` to `extract` and the scoring commands.
 - `mdl-<run_name>-training.yaml` — the resolved training configuration used for
-  the run.
+  the run. `cotorra tune` instead writes the configuration it was given,
+  resolved, as `mdl-<run_name>-tuning.yaml`.
