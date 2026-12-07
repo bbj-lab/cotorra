@@ -6,7 +6,10 @@
     repo_url         = "https://github.com/bbj-lab/cotorra"
     site_description = "A configurable library for modeling tokenized event sequences"
     site_name        = "Cotorra"
-    site_url         = "https://cotorra.readthedocs.io/"
+    # roots each page's canonical link and the og:image and og:url of its social
+    # card, so it needs a version's path (a bare domain 404s); .readthedocs.yaml
+    # swaps in the url of the version it builds
+    site_url         = "https://cotorra.readthedocs.io/stable/"
 
     nav = [
         { "Home" = "index.md" },
@@ -41,13 +44,16 @@
 
     [project.theme]
         custom_dir = "overrides"
-        favicon    = "svg/emoji_u1f99c.svg"
+        # the logo's parrot as a png, since slack's image proxy refuses an svg,
+        # which leaves a link preview's icon broken
+        favicon    = "img/favicon.png"
         features   = [
             "navigation.instant",
             "navigation.tracking",
             "navigation.tabs",
             "navigation.top",
             "navigation.footer",
+            "content.action.copy",
             "content.code.copy",
             "content.code.annotate",
             "content.footnote.tooltips",
@@ -79,15 +85,63 @@
         pymdownx.superfences               = {}
         toc.permalink                      = true
 
+        # previews a linked page's section on hover, for a link to any page but
+        # not a footnote, a heading's permalink, or an external link; extra.css
+        # hides the icon the theme puts after such a link. the theme's own
+        # navigation.instant.preview would preview footnotes too, over the tooltips
+        # that content.footnote.tooltips gives them
+        zensical.extensions.preview.targets.include = [ "*" ]
+
     [project.plugins.callouts]
 
-    # zensical doesn't implement this plugin yet (it's on its roadmap) and skips it
-    # until it does, so pages carry no "Last updated" line for now
+    # dates each page's "Last updated" footer line by the last commit to its file,
+    # so partials/copyright.html leaves the line off the home page, whose text is
+    # mostly README.md's
     [project.plugins.git-revision-date-localized]
         fallback_to_build_date = true
 
     # zooms an image on click; the README's hero opts out with class off-glb
     [project.plugins.glightbox]
+
+    # writes llms.txt, which lists the pages for language models, llms-full.txt,
+    # which holds them all, and each page as markdown, for the button that
+    # content.action.copy puts on it. it writes only the pages its sections name,
+    # so each section names its nav section's pages (scoring's among the guide's),
+    # in nav order, then their directory's glob to catch one left out; llms.txt
+    # keeps the sections' order, so they aren't alphabetical
+    [project.plugins.llmstxt]
+        full_output = "llms-full.txt"
+
+        [project.plugins.llmstxt.sections]
+            "Home"          = [ "index.md" ]
+            "User Guide"    = [
+                "guide/inputs.md",
+                "guide/training.md",
+                "guide/packing.md",
+                "guide/secondary-heads.md",
+                "guide/extraction.md",
+                "guide/scoring/index.md",
+                "guide/scoring/rep-based.md",
+                "guide/scoring/generative.md",
+                "guide/scoring/supervised-training-heads.md",
+                "guide/scoring/baselines.md",
+                "guide/configuration.md",
+                "guide/*",
+            ]
+            "API Reference" = [
+                "api/cli.md",
+                "api/training.md",
+                "api/extraction.md",
+                "api/scoring.md",
+                "api/*",
+            ]
+            "Recipes"       = [
+                "recipes/index.md",
+                "recipes/mimic-iv-demo.md",
+                "recipes/development-workflow.md",
+                "recipes/transfer-learning.md",
+                "recipes/*",
+            ]
 
     [project.plugins.mkdocstrings.handlers.python]
         paths = [ "src" ]
@@ -98,3 +152,11 @@
             show_root_heading   = false
             show_root_toc_entry = false
             show_source         = true
+
+    # draws each page's social card, the image a link preview shows, from
+    # layouts/cotorra.yml (a layout must end in .yml, and a missing one only
+    # warns), and adds the open graph and twitter tags that point at it. on a
+    # cold cache (a first or --clean build) it fetches the cards' font from google
+    # fonts
+    [project.plugins.social]
+        cards_layout = "cotorra"

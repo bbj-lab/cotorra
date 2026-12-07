@@ -1,3 +1,10 @@
+---
+description:
+    Fit a causal language model to predict the next token in each subject's
+    timeline with cotorra train, or search its hyperparameters first with cotorra
+    tune.
+---
+
 # Training
 
 <!-- prettier-ignore-start -->

@@ -1,8 +1,11 @@
+{#- the plugin dates a page by the last commit to its own file, which would
+misdate the home page, whose text is mostly README.md's, so the page with an
+empty url goes undated (zensical's templates have no page.is_homepage) -#}
 <div class="md-copyright">
   {% if config.copyright %}
   <div class="md-copyright__highlight">{{ config.copyright }}</div>
   {% endif %} {% if page and page.meta and page.meta.git_revision_date_localized
-  %}
+  and page.url %}
   <div class="md-copyright__revision">
     Last updated {{ page.meta.git_revision_date_localized }}
   </div>

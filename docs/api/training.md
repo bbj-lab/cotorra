@@ -1,3 +1,10 @@
+---
+description:
+    Reference for Trainer, which builds a causal language model from the training
+    config and trains it, and Tuner, which searches its hyperparameters with
+    Optuna.
+---
+
 # Training
 
 The training stage fits a fresh causal language model on tokenized timelines.

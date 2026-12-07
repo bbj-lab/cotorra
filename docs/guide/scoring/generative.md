@@ -1,3 +1,9 @@
+---
+description:
+    Score outcomes by Monte Carlo sampling future trajectories from the model,
+    for MC, SCOPE, and REACH scores, through SGLang on Linux with an NVIDIA GPU.
+---
+
 # Generative scoring
 
 <!-- prettier-ignore-start -->

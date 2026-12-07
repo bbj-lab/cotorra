@@ -1,3 +1,9 @@
+---
+description:
+    Fit a lightweight estimator, LightGBM by default, on the features cotorra
+    extract writes, and predict each outcome of interest on the held-out split.
+---
+
 # Representation-based scoring
 
 <!-- prettier-ignore-start -->

@@ -1,3 +1,9 @@
+---
+description:
+    Reference for the scorers, RepBasedScorer and its estimators,
+    GenerativeScorer, and the BagOfTokensScorer and TsfreshScorer baselines.
+---
+
 # Scoring
 
 Scoring turns a trained model into per-timeline outcome predictions on the

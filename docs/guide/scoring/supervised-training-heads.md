@@ -1,3 +1,10 @@
+---
+description:
+    Score outcomes with no estimator and no sampling, by training the model with
+    a supervised head, such as discharge disposition, and extracting its
+    predictions.
+---
+
 # Scoring via supervised training heads
 
 <!-- prettier-ignore-start -->

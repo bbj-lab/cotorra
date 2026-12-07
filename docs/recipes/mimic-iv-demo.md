@@ -1,3 +1,10 @@
+---
+description:
+    Train a small model on the public MIMIC-IV demo, predict outcomes such as
+    delirium from each hospitalization's first 6 hours, and set them against
+    baselines.
+---
+
 # The MIMIC-IV demo, end to end: from tokenized timelines to predictions
 
 [cocoa's MIMIC-IV demo](https://cocoa-tokenizer.readthedocs.io/latest/recipes/mimic-iv-demo/)

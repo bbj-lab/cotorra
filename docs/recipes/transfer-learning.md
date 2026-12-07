@@ -1,3 +1,10 @@
+---
+description:
+    Train a model on one dataset and apply it to others, extracting
+    representations and scoring outcomes, by tokenizing them all with one shared
+    vocabulary.
+---
+
 # Transfer learning
 
 This recipe trains a model on one dataset and then applies it — extracting

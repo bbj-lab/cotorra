@@ -411,10 +411,30 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   where a schema asks, and `[tool.tombi.schema]` turns schemas off, so keep a
   table's keys alphabetical by hand). [extra.css](docs/stylesheets/extra.css)
   paints the `modern` theme in UChicago colors and hides every page's table of
-  contents; cocoa's docs share the stylesheet, overrides, and theme settings, so
-  change both sites together. [docs/index.md](docs/index.md) wraps the README's
-  `intro` in a `.hero` block whose title, badge paragraph, and tagline blockquote
-  the stylesheet centers, so keep that order. Zensical silently skips plugins it
-  lacks (so far `git-revision-date-localized`, leaving the footer's "Last
-  updated" empty), and its `.cache/` misses dependency upgrades: run
+  contents; cocoa's docs share the stylesheet, overrides, social card layout, and
+  theme settings, so change both sites together. [docs/index.md](docs/index.md)
+  wraps the README's `intro` in a `.hero` block whose title, badge paragraph, and
+  tagline blockquote the stylesheet centers, so keep that order. Zensical
+  silently skips plugins it lacks (`git-revision-date-localized` until 0.1.3, the
+  docs extra's floor), and its `.cache/` misses dependency upgrades: run
   `zensical build --clean` after one.
+- **`llmstxt`** (in [zensical.toml](zensical.toml)) writes `llms.txt`,
+  `llms-full.txt`, and the markdown that each page's copy button copies, only for
+  the pages its `sections` name. So a new page goes there too, where it sits in
+  `nav`: each section's closing glob adds a page left out, but at the section's
+  end. The sections keep the nav's order, not alphabetical. Read the Docs builds
+  with `--strict`, so a broken link or anchor, or a section entry for a page that
+  doesn't exist, fails it, a pull request's preview included.
+- **Link previews** (Slack and the like) show each page's social card, which the
+  `social` plugin draws from [layouts/cotorra.yml](layouts/cotorra.yml) in
+  Montserrat, fetched from Google Fonts on a cold cache. The card's `og:image`
+  and `og:url`, like each page's canonical link, hang off `site_url`, which needs
+  a version's path (the bare domain 404s), so
+  [.readthedocs.yaml](.readthedocs.yaml) writes in `READTHEDOCS_CANONICAL_URL`
+  before building. A layout must end in `.yml`; a missing one only warns. Card
+  text wraps only at spaces and cuts off a word too wide for it, so look at
+  `site/assets/images/social/` after adding a long nav title. The favicon is a
+  PNG because Slack's image proxy refuses SVGs. Each page's front-matter
+  `description:` (a sentence of at most 160 characters, without `: `, as YAML
+  reads that as a key) is its search snippet and preview text, so give a new page
+  one; the home page takes `site_description`.

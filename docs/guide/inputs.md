@@ -1,3 +1,9 @@
+---
+description:
+    The tokenized timelines, tokenizer, subject splits, and inference tables that
+    cocoa writes and every cotorra command reads.
+---
+
 # Inputs
 
 <!-- prettier-ignore-start -->

@@ -206,3 +206,10 @@ h1 {
   border: 0.05rem solid var(--md-default-fg-color--lightest);
   border-radius: 0.2rem;
 }
+
+/* A link that previews its target on hover (zensical.toml's preview extension
+   marks it) gets no icon after it, as the modern variant would give it: most
+   links in the docs preview, so the icons would crowd the text. */
+.md-typeset [data-preview]::after {
+  display: none;
+}
