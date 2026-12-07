@@ -31,7 +31,8 @@ baseline-score   (no model)
    [tuner.py](src/cotorra/tuner.py)): `Trainer` builds the model and trains it
    through `TrainerWithCustomLoss` (an HF Trainer subclass); `Tuner` adds an
    Optuna search. → `mdl-<run_name>/` (`save_pretrained`) and
-   `mdl-<run_name>-training.yaml` under `--output-home`.
+   `mdl-<run_name>-training.yaml` (`-tuning.yaml` from `tune`) under
+   `--output-home`.
 2. **Extract** ([extractor.py](src/cotorra/extractor.py)): hidden-state features,
    a row per row of `<split>_for_inference.parquet` in its order, led by its
    `subject_id`. `-t`/`-n`/`-d` add float32 head columns (`HEAD_COLUMNS` maps
@@ -354,8 +355,9 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   `>=26.11.1` floor.
 - **Time-based RoPE must match** between training and extraction, with the same
   `sec_per_pos_id`, which isn't saved with the model (it's in
-  `mdl-<run_name>-training.yaml`). `generative-score` can't honor it: SGLang gets
-  only `tokens_past` and assigns sequential positions.
+  `mdl-<run_name>-training.yaml`, or `-tuning.yaml` from `tune`).
+  `generative-score` can't honor it: SGLang gets only `tokens_past` and assigns
+  sequential positions.
 - **`extract`'s head flags read the saved model**, not the config: `-t`/`-n`/`-d`
   need a checkpoint whose `config.heads` has the head (`_check_heads` refuses
   others, though only after loading the model and `Loader`). `*_objective` blocks
