@@ -27,7 +27,8 @@
         "tqdm>=4.66.3",
         "transformers>=5.5.4",
         "tsfresh>=0.21.1",
-        "typer>=0.26",
+        # Coreopsis uses Flower 1.18, which requires Typer >=0.12.5,<0.13.
+        "typer>=0.12.5",
         "xgboost>=1.7",
         "wandb>=0.17.2",
     ]
