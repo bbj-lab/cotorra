@@ -122,7 +122,7 @@ asynchronously in batches and the scores are written to a parquet file.
 train split's rows whose past doesn't already hold an outcome to fit on, the
 held-out rows to score, the estimators (see
 [`BaselineEstimator`](#baselineestimator)) with the tuning split for the boosters
-to evaluate on, transfer through `training_home`, and the scores' output. Each
+to stop early on, transfer through `training_home`, and the scores' output. Each
 baseline builds its own features, and prepares them for logistic regression.
 
 ::: cotorra.baselines.BaselineScorer

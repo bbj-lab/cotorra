@@ -75,6 +75,23 @@ xgb.XGBClassifier(n_estimators=10, n_jobs=-1).fit(X, y)
 }
 
 
+@pytest.fixture
+def tiny_split_leaves(monkeypatch) -> None:
+    """
+    lightGBM's shipped `min_data_in_leaf` (`min_child_samples`) of 40 rows is
+    more than either side of any split of the synthetic train split's few dozen
+    rows can hold, so no tree would split and every row would score alike: the
+    tests that look for signal let a leaf hold a row, leaving everything else
+    (early stopping included) as shipped
+    """
+    from cotorra import boosters  # here, not at import: lightgbm loads libomp
+
+    shipped = boosters.lightgbm
+    monkeypatch.setattr(
+        boosters, "lightgbm", lambda: shipped().set_params(min_child_samples=1)
+    )
+
+
 @pytest.fixture(scope="session")
 def boosters_usable() -> dict[str, bool]:
     """

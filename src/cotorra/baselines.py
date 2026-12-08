@@ -13,14 +13,13 @@ import logging
 import pathlib
 import typing
 
-import lightgbm as lgb
 import numpy as np
 import polars as pl
 import scipy.sparse as sp
 import sklearn as skl
 import tqdm
-import xgboost as xgb
 
+from cotorra import boosters
 from cotorra.configurable import Configurable, load_yaml
 from cotorra.util import labeled_outcomes, unfittable
 
@@ -245,16 +244,12 @@ class BaselineScorer(Configurable):
         raise NotImplementedError
 
     def estimator(self) -> skl.base.BaseEstimator:
-        """an unfitted `estimator_type`, the boosters set as `RepBasedScorer`'s are"""
+        """an unfitted `estimator_type`, the boosters as `RepBasedScorer`'s are"""
         match self.estimator_type:
             case BaselineEstimator.lightgbm:
-                return lgb.LGBMClassifier(
-                    min_data_in_leaf=5, num_leaves=64, n_estimators=250, n_jobs=-1
-                )
+                return boosters.lightgbm()
             case BaselineEstimator.xgboost:
-                return xgb.XGBClassifier(
-                    min_child_weight=5, max_leaves=64, n_estimators=250, n_jobs=-1
-                )
+                return boosters.xgboost()
             case _:
                 return self.logistic()
 
@@ -279,21 +274,17 @@ class BaselineScorer(Configurable):
             self.logger.warning(f"Scoring {target_token} nan, fitting nothing: {why}")
             return np.full(held_out_valid.shape, np.nan)
 
-        # the tuning split for the boosters to evaluate on, as `RepBasedScorer`
-        # hands it to them (lightgbm 4.7 deprecates `eval_set` for `eval_X` and
-        # `eval_y`, which xgboost's `fit` doesn't take), when any of its rows is
-        # scored: lightgbm refuses an empty one, which they would only report on
-        eval_X = self.features["tuning"][tuning_valid]
-        eval_y = tuning_label[tuning_valid]
-        match self.estimator_type:
-            case BaselineEstimator.lightgbm if tuning_valid.any():
-                fit_kwargs = dict(eval_X=eval_X, eval_y=eval_y, eval_metric="auc")
-            case BaselineEstimator.xgboost if tuning_valid.any():
-                fit_kwargs = dict(eval_set=[(eval_X, eval_y)])
-            case _:
-                fit_kwargs = dict()
-
+        # the boosters stop early on the tuning split, as `RepBasedScorer`'s do,
+        # when any of its rows is scored: lightgbm refuses an empty one
         mdl = self.estimator()
+        fit_kwargs = (
+            boosters.fit_kwargs(
+                mdl, self.features["tuning"][tuning_valid], tuning_label[tuning_valid]
+            )
+            if self.estimator_type is not BaselineEstimator.logistic
+            and tuning_valid.any()
+            else dict()
+        )
         mdl.fit(
             X=self.features["train"][train_valid],
             y=train_label[train_valid],

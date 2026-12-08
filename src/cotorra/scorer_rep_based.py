@@ -9,13 +9,12 @@ import fnmatch
 import pathlib
 import typing
 
-import lightgbm as lgb
 import numpy as np
 import polars as pl
 import sklearn as skl
 import tqdm
-import xgboost as xgb
 
+from cotorra import boosters
 from cotorra.configurable import Configurable, load_yaml
 from cotorra.util import labeled_outcomes, unfittable
 
@@ -187,25 +186,18 @@ class RepBasedScorer(Configurable):
                 )
             case "xgboost":
                 self.logger.info("Using XGBoost classifier")
-                mdl = xgb.XGBClassifier(
-                    min_child_weight=5, max_leaves=64, n_estimators=250, n_jobs=-1
-                )
+                mdl = boosters.xgboost()
             case _:
                 self.logger.info("Using (default) lightGBM classifier")
-                mdl = lgb.LGBMClassifier(
-                    min_data_in_leaf=5, num_leaves=64, n_estimators=250, n_jobs=-1
-                )
+                mdl = boosters.lightgbm()
 
         fit_kwargs = dict()
         estimator = str(self.estimator_type).lower()
         if estimator in EVAL_SET_ESTIMATORS and tuning_valid.any():
-            eval_X = self.features["tuning"][tuning_valid]
-            eval_y = tuning_label[tuning_valid]
-            if estimator == "lightgbm":
-                # lightgbm 4.7 deprecates `eval_set` for these
-                fit_kwargs |= dict(eval_X=eval_X, eval_y=eval_y, eval_metric="auc")
-            else:
-                fit_kwargs["eval_set"] = [(eval_X, eval_y)]
+            # stopped early on the tuning split, predicting from the best round
+            fit_kwargs = boosters.fit_kwargs(
+                mdl, self.features["tuning"][tuning_valid], tuning_label[tuning_valid]
+            )
 
         mdl.fit(
             X=self.features["train"][train_valid],

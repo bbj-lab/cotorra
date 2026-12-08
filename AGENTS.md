@@ -62,6 +62,7 @@ baseline-score   (no model)
 | [model.py](src/cotorra/model.py)               | `CotorraForCausalLM`, `Head` subclasses | causal LM carrying any combination of secondary heads        |
 | [logger.py](src/cotorra/logger.py)             | `Logger`                                | rich logging + bootstrap-CI eval summaries                   |
 | [util.py](src/cotorra/util.py)                 | —                                       | batching helpers, `bootstrap_ci`                             |
+| [boosters.py](src/cotorra/boosters.py)         | —                                       | the scorers' LightGBM/XGBoost defaults and early stopping    |
 | [openmp.py](src/cotorra/openmp.py)             | —                                       | on macOS, re-runs the CLI (and pytest) with torch's libomp   |
 
 ## Commands

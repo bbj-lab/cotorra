@@ -48,13 +48,6 @@ def baseline(name: str, **kwargs):
     return cls(**defaults, **kwargs)
 
 
-# XGBoost's `min_child_weight=5` is a sum of hessians that the synthetic train
-# split's few dozen rows can't give both sides of any split, so it never splits
-# there and scores every row alike (see tests/test_scorer_rep_based.py); only
-# the AUC assertion is lifted
-NO_AUC_ON_TINY_TRAIN_SPLIT = {"XGBoost"}
-
-
 class Capture(logging.Handler):
     """collects a `Logger`'s messages, which don't propagate to `caplog`"""
 
@@ -198,7 +191,12 @@ def test_one_hot_marks_which_tokens_come_before_the_threshold(processed):
 @pytest.mark.parametrize("featurization", FEATURIZATIONS)
 @pytest.mark.parametrize("estimator_type", ESTIMATORS)
 def test_score_label_finds_a_token_that_foretells_the_outcome(
-    marked, target_token, estimator_type, featurization, boosters_usable
+    marked,
+    target_token,
+    estimator_type,
+    featurization,
+    boosters_usable,
+    tiny_split_leaves,
 ):
     if not boosters_usable.get(estimator_type, True):
         pytest.skip(LIBOMP_HINT)
@@ -213,14 +211,12 @@ def test_score_label_finds_a_token_that_foretells_the_outcome(
     assert scores.shape == valid.shape
     assert np.isnan(scores[~valid]).all()
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
-    if estimator_type not in NO_AUC_ON_TINY_TRAIN_SPLIT:
-        assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
+    assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
 
 
 # what `estimator` builds for each estimator type, the logistic regression's
 # preparation of the features being each baseline's own, and what the boosters
-# are handed to evaluate on: lightgbm 4.7 deprecates `eval_set` for `eval_X`
-# and `eval_y`, which xgboost's `fit` doesn't take
+# are handed to stop early on (see `boosters.fit_kwargs`)
 EXPECTED_ESTIMATOR = (
     {
         ("bag-of-tokens", "logistic"): ["MaxAbsScaler", "LogisticRegression"],
@@ -233,7 +229,10 @@ EXPECTED_ESTIMATOR = (
     | {(b, "lightGBM"): ["LGBMClassifier"] for b in BASELINES}
     | {(b, "XGBoost"): ["XGBClassifier"] for b in BASELINES}
 )
-EVAL_KWARGS = {"lightGBM": {"eval_X", "eval_y", "eval_metric"}, "XGBoost": {"eval_set"}}
+EVAL_KWARGS = {
+    "lightGBM": {"eval_X", "eval_y", "eval_metric", "callbacks"},
+    "XGBoost": {"eval_set", "verbose"},
+}
 
 
 def dense(features) -> np.ndarray:
@@ -841,7 +840,7 @@ def meds_marked(request, processed, target_token, tmp_path_factory):
 
 @pytest.mark.parametrize("estimator_type", ESTIMATORS)
 def test_tsfresh_finds_a_code_that_foretells_the_outcome(
-    meds_marked, target_token, estimator_type, boosters_usable
+    meds_marked, target_token, estimator_type, boosters_usable, tiny_split_leaves
 ):
     """by a measured code's value, or an event's count"""
     if not boosters_usable.get(estimator_type, True):
@@ -855,8 +854,7 @@ def test_tsfresh_finds_a_code_that_foretells_the_outcome(
     assert scores.shape == valid.shape
     assert np.isnan(scores[~valid]).all()
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
-    if estimator_type not in NO_AUC_ON_TINY_TRAIN_SPLIT:
-        assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
+    assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
 
 
 def test_tsfresh_save_all_writes_and_summarizes_its_scores(

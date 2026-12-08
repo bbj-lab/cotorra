@@ -23,15 +23,6 @@ N_NOISE_DRAWS = 10
 
 ESTIMATORS = [e.value for e in EstimatorType]
 
-# XGBoost's `min_child_weight=5` is a sum-of-hessians threshold -- roughly 20
-# rows per leaf for a balanced logistic objective -- and not a row count like
-# lightGBM's `min_data_in_leaf=5`. The synthetic training split is a few dozen
-# rows, too few for either child of any split to clear it, so no tree ever
-# splits and every row gets the same score. Not a defect in the shipped
-# hyperparameters (the same fit recovers the signal from ~60 rows up), so only
-# the AUC assertion is lifted; the structural ones still apply.
-NO_AUC_ON_TINY_TRAIN_SPLIT = {"XGBoost"}
-
 
 @pytest.fixture(scope="module")
 def scorer_data(processed, fake_model_home, target_token, tmp_path_factory):
@@ -123,7 +114,12 @@ def test_grokked_outcome_tokens_honor_a_narrowed_config(
 
 @pytest.mark.parametrize("estimator_type", ESTIMATORS)
 def test_score_label_recovers_signal_from_predictive_features(
-    scorer_data, fake_model_home, target_token, estimator_type, boosters_usable
+    scorer_data,
+    fake_model_home,
+    target_token,
+    estimator_type,
+    boosters_usable,
+    tiny_split_leaves,
 ):
     if not boosters_usable.get(estimator_type, True):
         pytest.skip(LIBOMP_HINT)
@@ -138,8 +134,7 @@ def test_score_label_recovers_signal_from_predictive_features(
     assert np.isnan(scores[~valid]).all()
     assert np.isfinite(scores[valid]).all()
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
-    if estimator_type not in NO_AUC_ON_TINY_TRAIN_SPLIT:
-        assert roc_auc_score(y_true[valid], scores[valid]) > 0.8
+    assert roc_auc_score(y_true[valid], scores[valid]) > 0.8
 
 
 def test_score_label_is_uninformative_on_noise_features(
@@ -185,7 +180,7 @@ def test_score_covers_every_grokked_token(
 
 
 def test_lightgbm_is_the_default_estimator(
-    scorer_data, fake_model_home, target_token, boosters_usable
+    scorer_data, fake_model_home, target_token, boosters_usable, tiny_split_leaves
 ):
     """the estimator every other test deliberately steps around"""
     if not boosters_usable["lightGBM"]:
