@@ -865,7 +865,7 @@ def test_every_baseline_option_reaches_its_scorer(baseline, recorded, tmp_path):
     cfg = tmp_path / "scoring.yaml"
     args = ["baseline-score", "-s", str(cfg), "-p", "data", "-o", "out"]
     args += ["-t", "elsewhere", "-b", baseline, "-e", "logistic", "-v"]
-    args += ["-j", "3"] if baseline == "tsfresh" else []
+    args += ["-j", "3", "-f", "feats"] if baseline == "tsfresh" else []
     result = runner.invoke(app, args + ["score.max_len=8"])
     assert result.exit_code == 0, result.output
     [scorer] = recorded
@@ -877,7 +877,11 @@ def test_every_baseline_option_reaches_its_scorer(baseline, recorded, tmp_path):
         "training_home": "elsewhere",
         "estimator_type": "logistic",
         "overrides": ["score.max_len=8"],
-    } | ({"n_jobs": 3} if baseline == "tsfresh" else {"featurization": baseline})
+    } | (
+        {"n_jobs": 3, "features_home": "feats"}
+        if baseline == "tsfresh"
+        else {"featurization": baseline}
+    )
     assert type(scorer.built_with["estimator_type"]) is str
     assert type(scorer.built_with.get("featurization", "")) is str
     assert scorer.asked == [("save_all", {"verbose": True})]
@@ -900,6 +904,14 @@ def test_a_baseline_option_left_out_takes_its_default(recorded):
     assert scorer.asked == [("save_all", {"verbose": False})]
 
 
+def test_tsfresh_keeps_no_features_unless_given_a_features_home(recorded):
+    result = runner.invoke(app, ["baseline-score", "-p", "data", "-b", "tsfresh"])
+    assert result.exit_code == 0, result.output
+    [scorer] = recorded
+    assert scorer.built_with["features_home"] is None
+    assert scorer.built_with["n_jobs"] is None
+
+
 @pytest.mark.parametrize("baseline", ["counts", "one-hot"])
 def test_n_jobs_is_refused_for_a_bag_of_tokens(baseline, recorded):
     """only tsfresh extracts in processes; taken quietly, the flag would seem to
@@ -910,6 +922,18 @@ def test_n_jobs_is_refused_for_a_bag_of_tokens(baseline, recorded):
     )
     assert result.exit_code == 2
     assert "--n-jobs" in click.unstyle(result.output)
+    assert not recorded
+
+
+@pytest.mark.parametrize("baseline", ["counts", "one-hot"])
+def test_features_home_is_refused_for_a_bag_of_tokens(baseline, recorded):
+    """only tsfresh's features are slow enough to keep; taken quietly, the flag
+    would seem to save features it doesn't"""
+    result = runner.invoke(
+        app, ["baseline-score", "-p", "data", "-b", baseline, "-f", "feats"]
+    )
+    assert result.exit_code == 2
+    assert "--features-home" in click.unstyle(result.output)
     assert not recorded
 
 
@@ -932,7 +956,7 @@ def test_baseline_score_end_to_end(baseline, processed, target_token, tmp_path):
     args = ["baseline-score", "-s", str(scoring_cfg), "-p", str(processed)]
     args += ["-o", str(tmp_path), "-b", baseline, "-e", "logistic"]
     # tsfresh extracting in this process, sparing the suite a pool of workers
-    args += ["-j", "0"] if baseline == "tsfresh" else []
+    args += ["-j", "0", "-f", str(tmp_path / "feats")] if baseline == "tsfresh" else []
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
 
@@ -942,3 +966,5 @@ def test_baseline_score_end_to_end(baseline, processed, target_token, tmp_path):
     assert "".join(str(scores).split()) in _report(
         result.output, "scoring completed in"
     )
+    if baseline == "tsfresh":
+        assert (tmp_path / "feats" / "tsfresh.json").is_file()

@@ -968,3 +968,80 @@ def test_which_codes_are_measured_is_learned_on_the_train_split(processed, tmp_p
     assert [name for name in names if name.startswith(f"{code}__")] == [
         f"{code}__length"
     ]
+
+
+# ------------------------------------------------------- tsfresh feature cache
+
+
+def test_tsfresh_features_saved_to_a_features_home_are_read_back_unextracted(
+    processed, single_token_cfg_path, tmp_path, monkeypatch
+):
+    """a second scorer over the same inputs reads the first's features from
+    `features_home`, every split's alike, without extracting them again"""
+    kwargs = dict(
+        scoring_cfg=single_token_cfg_path,
+        processed_data_home=processed,
+        output_home=tmp_path,
+        estimator_type="logistic",
+        features_home=tmp_path / "features",
+    )
+    first = baseline("tsfresh", **kwargs)
+    assert {p.name for p in (tmp_path / "features").iterdir()} == {
+        "tsfresh.json",
+        *(f"tsfresh-{s}.parquet" for s in SPLITS),
+    }
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("extracted again")
+
+    monkeypatch.setattr("cotorra.baselines.tsfresh_features", refuse)
+    second = baseline("tsfresh", **kwargs)
+    assert second.feature_names == first.feature_names
+    for split in SPLITS:
+        assert second.features[split].dtype == np.float32
+        np.testing.assert_array_equal(second.features[split], first.features[split])
+    np.testing.assert_array_equal(
+        second.score_label(target_token="DSCG//expired"),
+        first.score_label(target_token="DSCG//expired"),
+    )
+
+
+def test_tsfresh_features_from_other_inputs_are_extracted_again(
+    processed, single_token_cfg_path, target_token, tmp_path, monkeypatch
+):
+    """features saved from meds that have since changed aren't read: they're
+    extracted again, from the new meds, and saved over the old"""
+    home = tmp_path / "data"
+    shutil.copytree(processed, home)
+    kwargs = dict(
+        scoring_cfg=single_token_cfg_path,
+        processed_data_home=home,
+        output_home=tmp_path,
+        estimator_type="logistic",
+        features_home=tmp_path / "features",
+    )
+    before = baseline("tsfresh", **kwargs)
+    future = pl.col(f"{target_token}_future")
+    write_meds(home, {split: future for split in SPLITS}, marker="measured")
+
+    calls = []
+    extract = TsfreshScorer.__init__.__globals__["tsfresh_features"]
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return extract(*args, **kwargs)
+
+    monkeypatch.setattr("cotorra.baselines.tsfresh_features", counted)
+    after = baseline("tsfresh", **kwargs)
+    assert calls == [1]
+    assert after.feature_names != before.feature_names
+    assert "LAB-RES//marker__mean" in after.feature_names
+    # and saved over the old, so that a third scorer reads the new ones
+    third = baseline("tsfresh", **kwargs)
+    assert calls == [1]
+    assert third.feature_names == after.feature_names
+
+
+def test_tsfresh_without_a_features_home_saves_nothing(processed, tsfresh_scorer):
+    """the default, as before: nothing written beside the data"""
+    assert not list(processed.glob("tsfresh*"))

@@ -7,6 +7,8 @@ make baseline predictions on held-out data, to set a model's scores against
 import collections.abc
 import enum
 import fnmatch
+import importlib.metadata
+import json
 import logging
 import pathlib
 import typing
@@ -406,8 +408,15 @@ class TsfreshScorer(BaselineScorer):
     `tsfresh_points`), all missing for a past without the code. With `n_jobs`
     above 0, tsfresh extracts them in processes that, where Python spawns them
     (macOS, and Linux from 3.14), import the calling script again, which so has
-    to keep its work under `if __name__ == "__main__":`
+    to keep its work under `if __name__ == "__main__":`. With a `features_home`,
+    the features are saved there (`tsfresh-<split>.parquet`, then
+    `tsfresh.json`, the manifest of what they were extracted from) and read
+    back by a later scorer over the same inputs rather than extracted again; a
+    manifest that doesn't match the inputs (see `fingerprint`) is ignored and
+    the features extracted and saved over it
     """
+
+    manifest = "tsfresh.json"
 
     def __init__(
         self,
@@ -418,6 +427,7 @@ class TsfreshScorer(BaselineScorer):
         estimator_type: BaselineEstimator
         | typing.Literal["lightGBM", "logistic", "XGBoost"] = "lightGBM",
         n_jobs: int | None = None,
+        features_home: pathlib.Path | str | None = None,
         **kwargs,
     ) -> None:
         super().__init__(
@@ -436,6 +446,93 @@ class TsfreshScorer(BaselineScorer):
                     f"{type(self).__name__} reads the meds.parquet that cocoa's "
                     f"collator writes, and there is none at {meds}"
                 )
+        self.features_home = (
+            pathlib.Path(features_home).expanduser().resolve()
+            if features_home is not None
+            else None
+        )
+        fingerprint = self.fingerprint()
+        if self.features_home is not None and self.load_features(fingerprint):
+            return
+        self.extract(n_jobs)
+        if self.features_home is not None:
+            self.save_features(fingerprint)
+
+    def fingerprint(self) -> dict[str, typing.Any]:
+        """
+        what the features depend on: the cotorra and tsfresh versions, and the
+        size and modification time of each split's inference table and
+        meds.parquet (as `make` judges a file changed; a copy that keeps them,
+        as `cp -p` and `rsync -a` do, keeps the features too)
+        """
+        fingerprint = {
+            "cotorra": importlib.metadata.version("cotorra"),
+            "tsfresh": importlib.metadata.version("tsfresh"),
+        }
+        for s in self.splits:
+            for name in (f"{s}_for_inference.parquet", "meds.parquet"):
+                stat = (self.home(s) / name).stat()
+                fingerprint[f"{s}/{name}"] = [stat.st_size, stat.st_mtime_ns]
+        return fingerprint
+
+    def load_features(self, fingerprint: dict[str, typing.Any]) -> bool:
+        """
+        reads `features` and `feature_names` from `features_home` if they were
+        saved there from inputs with this `fingerprint`, saying whether it did
+        """
+        manifest = self.features_home / self.manifest
+        if not manifest.is_file():
+            return False
+        saved = json.loads(manifest.read_text())
+        if (old := saved.get("fingerprint", {})) != fingerprint:
+            stale = sorted(
+                k for k in fingerprint | old if old.get(k) != fingerprint.get(k)
+            )
+            self.logger.warning(
+                f"tsfresh: the features in {self.features_home} were extracted "
+                f"from other inputs ({', '.join(stale)} "
+                "changed), so they're extracted again"
+            )
+            return False
+        self.feature_names = saved["feature_names"]
+        self.features = {
+            s: pl.read_parquet(self.features_home / f"tsfresh-{s}.parquet")
+            .select(self.feature_names)
+            .to_numpy()
+            .astype(np.float32, copy=False)
+            for s in self.splits
+        }
+        self.logger.info(
+            f"tsfresh: {len(self.feature_names)} features read from "
+            f"{self.features_home}, extracted earlier from the same inputs"
+        )
+        return True
+
+    def save_features(self, fingerprint: dict[str, typing.Any]) -> None:
+        """
+        writes `features` to `features_home`, a parquet file for each split
+        with a column for each feature, then the manifest, last, so that an
+        interrupted save leaves none to be read
+        """
+        self.features_home.mkdir(parents=True, exist_ok=True)
+        (manifest := self.features_home / self.manifest).unlink(missing_ok=True)
+        for s in self.splits:
+            pl.from_numpy(
+                self.features[s], schema=self.feature_names, orient="row"
+            ).write_parquet(self.features_home / f"tsfresh-{s}.parquet")
+        manifest.write_text(
+            json.dumps(
+                {"fingerprint": fingerprint, "feature_names": self.feature_names},
+                indent=1,
+            )
+        )
+        self.logger.info(f"tsfresh: features saved to {self.features_home}")
+
+    def extract(self, n_jobs: int | None = None) -> None:
+        """
+        sets `features` and `feature_names` from each split's past meds rows,
+        with tsfresh extracting in `n_jobs` processes
+        """
         pasts = {
             s: past_meds(
                 self.labels[s], pl.scan_parquet(self.home(s) / "meds.parquet")

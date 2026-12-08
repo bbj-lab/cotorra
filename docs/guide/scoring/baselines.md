@@ -59,6 +59,17 @@ cotorra again as it starts, which takes a few seconds, so on a small dataset
 (`TsfreshScorer(n_jobs=...)`), they import the calling script again too, which so
 has to keep its work under `if __name__ == "__main__":`.
 
+Extracting takes hours on a full dataset, so `--features-home <dir>` keeps the
+features: the first run extracts them and saves them to `<dir>`, and a later run
+given the same directory reads them back instead, to fit another `--estimator`
+or score other outcomes. They're read only if extracted from the same inputs:
+the same cotorra and tsfresh versions, and each split's inference table and
+`meds.parquet` (from `--processed-data-home`, or `--training-home` for train and
+tuning) unchanged in size and modification time. Otherwise the run says which
+changed, extracts again, and saves over them. A copy kept with its times
+(`cp -p`, `rsync -a`) still matches. The features are a row per timeline, so
+keep `<dir>` wherever the data may go.
+
 ## Outputs
 
 - `scores-bag-of-tokens-<featurization>-<estimator>.parquet` — held-out scores
@@ -67,3 +78,7 @@ has to keep its work under `if __name__ == "__main__":`.
 - `scores-tsfresh-<estimator>.parquet` — held-out scores from
   `--baseline tsfresh`, with a `<TOKEN>_tsfresh_score` column for each target
   token.
+- `tsfresh-<split>.parquet` and `tsfresh.json` in `--features-home`, if given —
+  each split's features, a row for each row of its inference table and a column
+  for each feature, and the manifest of their names and what they were extracted
+  from.

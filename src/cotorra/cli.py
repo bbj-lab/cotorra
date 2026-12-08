@@ -492,6 +492,16 @@ def baseline_score(
             show_default=False,
         ),
     ] = None,
+    features_home: Annotated[
+        Optional[str],
+        typer.Option(
+            "--features-home",
+            "-f",
+            help="Directory to keep tsfresh's features in: read from it when "
+            "extracted from the same inputs, else extracted and saved there",
+            show_default=False,
+        ),
+    ] = None,
     verbose: Annotated[
         bool, typer.Option("--verbose", "-v", help="Verbose logging")
     ] = False,
@@ -504,6 +514,11 @@ def baseline_score(
     if n_jobs is not None and baseline is not Baseline.tsfresh:
         raise typer.BadParameter(
             "only the tsfresh baseline extracts in processes", param_hint="'--n-jobs'"
+        )
+    if features_home is not None and baseline is not Baseline.tsfresh:
+        raise typer.BadParameter(
+            "only the tsfresh baseline saves its features",
+            param_hint="'--features-home'",
         )
 
     with console.status("[bold green]Baseline scoring on held-out data..."):
@@ -519,6 +534,7 @@ def baseline_score(
                 **dirs,
                 estimator_type=estimator_type.value,
                 n_jobs=n_jobs,
+                features_home=features_home,
                 overrides=overrides,
             )
             if baseline is Baseline.tsfresh

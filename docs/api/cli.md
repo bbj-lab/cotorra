@@ -305,6 +305,13 @@ Each command's `--help`:
 │                                                     in (0 for none but  │
 │                                                     this one), half the │
 │                                                     CPUs by default     │
+│    --features-home     -f      <str>                Directory to keep   │
+│                                                     tsfresh's features  │
+│                                                     in: read from it    │
+│                                                     when extracted from │
+│                                                     the same inputs,    │
+│                                                     else extracted and  │
+│                                                     saved there         │
 │    --verbose           -v                           Verbose logging     │
 │    --help              -h                           Show this message   │
 │                                                     and exit.           │
