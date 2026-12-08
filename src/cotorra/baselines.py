@@ -19,7 +19,7 @@ import scipy.sparse as sp
 import sklearn as skl
 import tqdm
 
-from cotorra import boosters
+from cotorra import boosters, ehr_lightgbm
 from cotorra.configurable import Configurable, load_yaml
 from cotorra.util import labeled_outcomes, unfittable
 
@@ -39,6 +39,7 @@ class Baseline(str, enum.Enum):
     counts = "counts"
     one_hot = "one-hot"
     tsfresh = "tsfresh"
+    lightgbm_ehr = "lightgbm-ehr"
 
 
 def bag_of_tokens(
@@ -580,6 +581,140 @@ class TsfreshScorer(BaselineScorer):
             ),
             skl.preprocessing.MaxAbsScaler(),
             skl.linear_model.LogisticRegression(max_iter=10_000),
+        )
+
+
+class LightGBMEHRScorer(BaselineScorer):
+    """
+    the "simple LightGBM baseline" of Haghighi et al. (ML4H 2026; see
+    `ehr_lightgbm`), on each timeline's past meds rows (see `past_meds`) as
+    `TsfreshScorer` reads them: for each outcome, `n_trials` random draws of a
+    representation (`summary`, per-code statistics of the whole past, or
+    `visit_halves`, of its earlier and recent halves too) and LightGBM's
+    parameters, fit on the train split and stopped early on the tuning split's
+    AUROC, the held-out scores averaged on the logit scale over the best
+    `ENSEMBLE_SIZE` trials of the best trial's representation. It always fits
+    LightGBM; `estimator_type` only names the file of scores
+    """
+
+    def __init__(
+        self,
+        scoring_cfg: pathlib.Path | str | None = None,
+        processed_data_home: pathlib.Path | str | None = None,
+        output_home: pathlib.Path | str | None = None,
+        training_home: pathlib.Path | str | None = None,
+        n_trials: int = ehr_lightgbm.N_TRIALS,
+        n_jobs: int = -1,
+        representations: collections.abc.Sequence[str] = tuple(ehr_lightgbm.SEGMENTS),
+        **kwargs,
+    ) -> None:
+        super().__init__(
+            scoring_cfg,
+            processed_data_home,
+            output_home,
+            training_home,
+            BaselineEstimator.lightgbm,
+            name="lightgbm-ehr",
+            method="lightgbm_ehr",
+            **kwargs,
+        )
+        for split in self.splits:
+            if not (meds := self.home(split) / "meds.parquet").is_file():
+                raise FileNotFoundError(
+                    f"{type(self).__name__} reads the meds.parquet that cocoa's "
+                    f"collator writes, and there is none at {meds}"
+                )
+        self.n_trials, self.n_jobs = n_trials, n_jobs
+        self.trials = {}  # each outcome's search, as `ehr_lightgbm.search` records it
+        pasts = {
+            s: past_meds(self.labels[s], pl.scan_parquet(self.home(s) / "meds.parquet"))
+            for s in self.splits
+        }
+        # what codes are measured, which there are, and how a past splits in
+        # two are all learned on the train split
+        measured = set(
+            pasts["train"]
+            .filter(pl.col("numeric_value").is_finite())
+            .select(pl.col("code").unique())
+            .collect()["code"]
+        )
+        events, hours = {}, {}
+        for s in self.splits:
+            events[s], hours[s] = ehr_lightgbm.ehr_events(
+                self.labels[s], pasts[s], measured
+            )
+        kinds = (
+            events["train"].group_by("kind").agg(v=pl.col("value").is_not_null().any())
+        )
+        numeric = sorted(kinds.filter("v")["kind"])
+        occurrence = sorted(kinds.filter(~pl.col("v"))["kind"])
+        self.split_hours = 0.5 * float(np.median(hours["train"]))
+        self.features = {
+            rep: {
+                s: ehr_lightgbm.ehr_features(
+                    events[s], hours[s], numeric, occurrence, rep, self.split_hours
+                )[0]
+                for s in self.splits
+            }
+            for rep in representations
+        }
+        self.logger.info(
+            f"lightgbm-ehr: {len(numeric)} measured and {len(occurrence)} other "
+            f"kinds; pasts split {self.split_hours:.2f}h before the threshold; "
+            + ", ".join(
+                f"{rep} {f['train'].shape[1]} features"
+                for rep, f in self.features.items()
+            )
+        )
+
+    def score_label(self, target_token: str = "DSCG//expired") -> np.ndarray:
+        cols = (~pl.col(f"{target_token}_past"), f"{target_token}_future")
+        valid, labels = {}, {}
+        for s in self.splits:
+            # the held-out split's labels are never read
+            v, *y = (
+                self.labels[s]
+                .select(*cols[: 1 if s == "held_out" else 2])
+                .collect()
+                .to_numpy()
+                .T
+            )
+            valid[s] = v.astype(bool)
+            if y:
+                labels[s] = y[0][valid[s]].astype(np.float64)
+        # as the other baselines do, nothing fit on a train split of one class;
+        # nor on a tuning split of one, as the search picks trials by its AUROC
+        for s in ("train", "tuning"):
+            if (why := unfittable(labels[s])) is not None:
+                self.logger.warning(
+                    f"Scoring {target_token} nan, fitting nothing: {why}"
+                    + (" (on the tuning split)" if s == "tuning" else "")
+                )
+                return np.full(valid["held_out"].shape, np.nan)
+        predictions, self.trials[target_token] = ehr_lightgbm.search(
+            {
+                rep: {s: f[s][valid[s]] for s in self.splits}
+                for rep, f in self.features.items()
+            },
+            labels,
+            n_trials=self.n_trials,
+            n_jobs=self.n_jobs,
+            logger=self.logger,
+        )
+        scores = np.full(valid["held_out"].shape, np.nan)
+        scores[valid["held_out"]] = predictions
+        self.logger.info(
+            f"{target_token}: {self.trials[target_token]['representation']}, "
+            f"trials {self.trials[target_token]['members']}"
+        )
+        return scores
+
+    def save_all(self, verbose: bool = False) -> None:
+        """as `BaselineScorer`'s, and each outcome's trials beside the scores
+        (`<scores>.trials.json`)"""
+        super().save_all(verbose)
+        self.output_home.with_suffix(".trials.json").write_text(
+            json.dumps(self.trials, indent=1)
         )
 
 

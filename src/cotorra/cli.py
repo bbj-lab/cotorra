@@ -20,6 +20,7 @@ from cotorra.baselines import (
     BagOfTokensScorer,
     Baseline,
     BaselineEstimator,
+    LightGBMEHRScorer,
     TsfreshScorer,
 )
 from cotorra.extractor import Extractor
@@ -474,8 +475,9 @@ def baseline_score(
             "--baseline",
             "-b",
             help="Features to fit on: counts or one-hot indicators of each "
-            "timeline's tokens before the threshold, or tsfresh's minimal features "
-            "of its meds.parquet rows before it",
+            "timeline's tokens before the threshold, tsfresh's minimal features "
+            "of its meds.parquet rows before it, or the LightGBM-EHR baseline's "
+            "per-code statistics of them with its 50-trial search",
         ),
     ] = Baseline.counts,
     estimator_type: Annotated[
@@ -488,7 +490,8 @@ def baseline_score(
             "--n-jobs",
             "-j",
             help="Processes tsfresh extracts features in (0 for none but this "
-            "one), half the CPUs by default",
+            "one), half the CPUs by default; for lightgbm-ehr, LightGBM's threads "
+            "(all by default)",
             show_default=False,
         ),
     ] = None,
@@ -511,9 +514,17 @@ def baseline_score(
     Generate baseline scores for the token-based outcomes of interest, from
     features of each timeline's past that need no trained model.
     """
-    if n_jobs is not None and baseline is not Baseline.tsfresh:
+    if n_jobs is not None and baseline not in (Baseline.tsfresh, Baseline.lightgbm_ehr):
         raise typer.BadParameter(
-            "only the tsfresh baseline extracts in processes", param_hint="'--n-jobs'"
+            "only the tsfresh and lightgbm-ehr baselines take jobs",
+            param_hint="'--n-jobs'",
+        )
+    if (
+        baseline is Baseline.lightgbm_ehr
+        and estimator_type is not BaselineEstimator.lightgbm
+    ):
+        raise typer.BadParameter(
+            "the lightgbm-ehr baseline only fits LightGBM", param_hint="'--estimator'"
         )
     if features_home is not None and baseline is not Baseline.tsfresh:
         raise typer.BadParameter(
@@ -530,7 +541,11 @@ def baseline_score(
             training_home=training_home,
         )
         scorer = (
-            TsfreshScorer(
+            LightGBMEHRScorer(
+                **dirs, n_jobs=-1 if n_jobs is None else n_jobs, overrides=overrides
+            )
+            if baseline is Baseline.lightgbm_ehr
+            else TsfreshScorer(
                 **dirs,
                 estimator_type=estimator_type.value,
                 n_jobs=n_jobs,

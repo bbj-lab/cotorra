@@ -527,6 +527,7 @@ def recorded(monkeypatch) -> list[Recording]:
         "RepBasedScorer",
         "BagOfTokensScorer",
         "TsfreshScorer",
+        "LightGBMEHRScorer",
     ):
         monkeypatch.setattr(cotorra.cli, stage, type(stage, (Recording,), {}))
     return built
@@ -934,6 +935,45 @@ def test_features_home_is_refused_for_a_bag_of_tokens(baseline, recorded):
     )
     assert result.exit_code == 2
     assert "--features-home" in click.unstyle(result.output)
+    assert not recorded
+
+
+def test_lightgbm_ehr_reaches_its_scorer_with_its_threads(recorded, tmp_path):
+    """the config, the three directories, the overrides and LightGBM's threads
+    (all of them, -1, by default); it takes no estimator, always fitting LightGBM"""
+    cfg = tmp_path / "scoring.yaml"
+    args = ["baseline-score", "-s", str(cfg), "-p", "data", "-o", "out"]
+    args += ["-t", "elsewhere", "-b", "lightgbm-ehr", "-j", "8", "score.max_len=8"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    [scorer] = recorded
+    assert type(scorer).__name__ == "LightGBMEHRScorer"
+    assert scorer.built_with == {
+        "scoring_cfg": cfg,
+        "processed_data_home": "data",
+        "output_home": "out",
+        "training_home": "elsewhere",
+        "n_jobs": 8,
+        "overrides": ["score.max_len=8"],
+    }
+    recorded.clear()
+    result = runner.invoke(app, ["baseline-score", "-p", "data", "-b", "lightgbm-ehr"])
+    assert result.exit_code == 0, result.output
+    assert recorded[0].built_with["n_jobs"] == -1
+
+
+@pytest.mark.parametrize(
+    "flags, named",
+    [(["-e", "logistic"], "--estimator"), (["-f", "feats"], "--features-home")],
+)
+def test_lightgbm_ehr_refuses_another_estimator_or_a_features_home(
+    flags, named, recorded
+):
+    result = runner.invoke(
+        app, ["baseline-score", "-p", "data", "-b", "lightgbm-ehr", *flags]
+    )
+    assert result.exit_code == 2
+    assert named in click.unstyle(result.output)
     assert not recorded
 
 

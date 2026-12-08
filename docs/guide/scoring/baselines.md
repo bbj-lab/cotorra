@@ -10,13 +10,14 @@ description:
 > [!EXAMPLE] `cotorra baseline-score`
 >
 > Reads the inference tables in the processed data directory `-p` (and, for
-> `--baseline tsfresh`, its `meds.parquet`) and writes the scores there, or to
+> `--baseline tsfresh` or `lightgbm-ehr`, its `meds.parquet`) and writes the scores there, or to
 > `-o` if given; it needs no model (see the
 > [CLI reference](../../api/cli.md#cotorra-baseline-score) for every option):
 >
 > ```sh
 > cotorra baseline-score -p processed/
 > cotorra baseline-score -p processed/ --baseline tsfresh
+> cotorra baseline-score -p processed/ --baseline lightgbm-ehr
 > ```
 <!-- prettier-ignore-end -->
 
@@ -39,6 +40,22 @@ picks the features:
   for every other code (an order, a device, a transfer, a demographic, an
   assessment's text result, fused to its code as cocoa's tokenizer fuses them),
   how many times it comes up. A code a past lacks is missing.
+- `lightgbm-ehr`: the "simple LightGBM baseline" of Haghighi et al. (ML4H 2026;
+  [KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
+  reimplemented from its documented protocol on the same `meds.parquet` rows and
+  codes as `tsfresh`. Each code with a value gets ten statistics (count, mean,
+  standard deviation, minimum, maximum, median, latest value, latest minus first,
+  and hours before the threshold of its first and last rows), every other code
+  three (count, and those two times), after four totals of the past (rows, codes,
+  distinct times, and hours from its first row or token to the threshold). The
+  `summary` representation takes them over the whole past; `visit_halves` also
+  over its earlier and recent parts, split half the train split's median window
+  before the threshold. For each outcome, 50 random draws (seed 0, each
+  representation first) of a representation and LightGBM's parameters are fit on
+  the train split and stopped early (100 rounds, of up to 5,000) on the tuning
+  split's AUROC; the held-out scores average, on the logit scale, the best five
+  trials of the best trial's representation. It always fits LightGBM, so takes no
+  `--estimator`, and `--n-jobs` sets LightGBM's threads.
 
 `--estimator` picks LightGBM (the default) or XGBoost, set as for
 `rep-based-score`, or logistic regression, which scales each feature by its
@@ -78,6 +95,11 @@ keep `<dir>` wherever the data may go.
 - `scores-tsfresh-<estimator>.parquet` — held-out scores from
   `--baseline tsfresh`, with a `<TOKEN>_tsfresh_score` column for each target
   token.
+- `scores-lightgbm-ehr-lightGBM.parquet` — held-out scores from
+  `--baseline lightgbm-ehr`, with a `<TOKEN>_lightgbm_ehr_score` column for each
+  target token, and beside it `scores-lightgbm-ehr-lightGBM.trials.json`, each
+  outcome's trials (representation, parameters, tuning AUROC, rounds) and which
+  were averaged.
 - `tsfresh-<split>.parquet` and `tsfresh.json` in `--features-home`, if given —
   each split's features, a row for each row of its inference table and a column
   for each feature, and the manifest of their names and what they were extracted
