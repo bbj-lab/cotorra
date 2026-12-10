@@ -12,6 +12,7 @@ import json
 import logging
 import pathlib
 import typing
+import urllib.parse
 
 import numpy as np
 import polars as pl
@@ -728,14 +729,16 @@ class LightGBMEHRScorer(BaselineScorer):
 
     def save_models(self, home: pathlib.Path | str | None = None) -> None:
         """each scored outcome's ensemble, under `home` (by default
-        `<scores>.models/`) in `<outcome, / as _>/`: its members' LightGBM
-        models, best first (`member_<k>.txt`), and `ensemble.json`, what builds
-        their features from a past: the representation, the kinds of code, and
-        the split of a past into earlier and recent. `ehr_lightgbm.load_ensemble`
+        `<scores>.models/`) in a directory named by the outcome percent-encoded,
+        so that no two share one (`urllib.parse.quote(token, safe="")`:
+        `DSCG//expired` in `DSCG%2F%2Fexpired/`): its members' LightGBM models,
+        best first (`member_<k>.txt`), and `ensemble.json`, what builds their
+        features from a past: the representation, the kinds of code, and the
+        split of a past into earlier and recent. `ehr_lightgbm.load_ensemble`
         reads one back"""
         home = pathlib.Path(home or self.output_home.with_suffix(".models"))
         for token, members in self.models.items():
-            d = home / token.replace("/", "_")
+            d = home / urllib.parse.quote(token, safe="")
             d.mkdir(parents=True, exist_ok=True)
             for k, b in enumerate(members):
                 b.save_model(d / f"member_{k}.txt")

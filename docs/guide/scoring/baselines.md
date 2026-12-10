@@ -101,11 +101,13 @@ keep `<dir>` wherever the data may go.
   `--baseline lightgbm-ehr`, with a `<TOKEN>_lightgbm_ehr_score` column for each
   target token, and beside it `scores-lightgbm-ehr-lightGBM.trials.json`, each
   outcome's trials (representation, parameters, tuning AUROC, rounds) and which
-  were averaged, and `scores-lightgbm-ehr-lightGBM.models/<TOKEN>/` (its `/` as
-  `_`), the ensemble itself: each member's LightGBM model, best first
-  (`member_<k>.txt`, its features named), and `ensemble.json`, what builds their
-  features (representation, kinds of code, the split of a past). Read one back
-  with `ehr_lightgbm.load_ensemble`, and score with `ehr_lightgbm.predict`.
+  were averaged, and `scores-lightgbm-ehr-lightGBM.models/<TOKEN>/` (the token
+  percent-encoded, as Python's `urllib.parse.quote(token, safe="")` gives it, so
+  that no two outcomes share one: `DSCG%2F%2Fexpired/`), the ensemble itself:
+  each member's LightGBM model, best first (`member_<k>.txt`, its features
+  named), and `ensemble.json`, what builds their features (representation, kinds
+  of code, the split of a past). Read one back with `ehr_lightgbm.load_ensemble`,
+  and score with `ehr_lightgbm.predict`.
 - `tsfresh-<split>.parquet` and `tsfresh.json` in `--features-home`, if given —
   each split's features, a row for each row of its inference table and a column
   for each feature, and the manifest of their names and what they were extracted

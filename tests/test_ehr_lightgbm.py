@@ -5,6 +5,7 @@
 import datetime
 import json
 import shutil
+import urllib.parse
 
 import lightgbm as lgb
 import numpy as np
@@ -398,7 +399,9 @@ def test_the_saved_ensemble_reloads_and_reproduces_the_scores(
     scorer, target_token, lightgbm_usable
 ):
     scorer.save_all()
-    home = scorer.output_home.with_suffix(".models") / target_token.replace("/", "_")
+    home = scorer.output_home.with_suffix(".models") / urllib.parse.quote(
+        target_token, safe=""
+    )
     boosters, meta = el.load_ensemble(home)
     record = scorer.trials[target_token]
     assert meta["representation"] == record["representation"]
@@ -416,6 +419,28 @@ def test_the_saved_ensemble_reloads_and_reproduces_the_scores(
         rtol=1e-12,
         atol=0,
     )
+
+
+def test_outcomes_alike_but_for_a_slash_keep_their_own_ensembles(
+    scorer, target_token, lightgbm_usable, monkeypatch, tmp_path
+):
+    """each outcome's directory is named by its token percent-encoded, where
+    one with each `/` as `_` saved `LABEL//a_b`'s ensemble over `LABEL//a/b`'s"""
+    monkeypatch.setattr(scorer, "models", {})
+    monkeypatch.setattr(scorer, "trials", {})
+    scorer.score_label(target_token)
+    tokens = ("LABEL//a/b", "LABEL//a_b")
+    for attr in ("models", "trials"):
+        fitted = getattr(scorer, attr)[target_token]
+        monkeypatch.setattr(scorer, attr, dict.fromkeys(tokens, fitted))
+    scorer.save_models(tmp_path)
+    names = [urllib.parse.quote(t, safe="") for t in tokens]
+    assert names == ["LABEL%2F%2Fa%2Fb", "LABEL%2F%2Fa_b"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == names
+    for token, name in zip(tokens, names):
+        boosters, meta = el.load_ensemble(tmp_path / name)
+        assert meta["target_token"] == token
+        assert len(boosters) == len(meta["members"])
 
 
 @pytest.mark.parametrize("split", ["train", "tuning"])

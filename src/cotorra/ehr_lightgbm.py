@@ -369,8 +369,8 @@ def predict(
 
 def load_ensemble(home) -> tuple[list[lgb.Booster], dict[str, typing.Any]]:
     """an outcome's saved ensemble (`LightGBMEHRScorer.save_all`'s
-    `<scores>.models/<outcome>/`): its members' boosters, in rank order, and
-    what builds their features (`ensemble.json`)"""
+    `<scores>.models/<outcome, percent-encoded>/`): its members' boosters, in
+    rank order, and what builds their features (`ensemble.json`)"""
     import json
     import pathlib
 
