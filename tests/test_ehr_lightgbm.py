@@ -9,6 +9,7 @@ import urllib.parse
 
 import lightgbm as lgb
 import numpy as np
+import optuna
 import polars as pl
 import pytest
 from helpers import LIBOMP_HINT, base_scoring_cfg, write_cfg
@@ -300,6 +301,43 @@ def test_a_tie_goes_to_the_earliest_trial(monkeypatch, lightgbm_usable):
     _, record, _ = el.search({"b": flat, "a": flat}, labels, n_trials=4, n_jobs=1)
     assert record["representation"] == "b"
     assert record["members"] == [0, 2] or record["members"][0] == 0
+
+
+def test_a_long_search_lets_go_of_models_that_cant_make_the_ensemble(searched):
+    """
+    past `ENSEMBLE_SIZE` trials of a representation, the search lets go of the
+    model of each trial ranked below its best few, to bound the memory; a later
+    trial only pushes those further down, so no member loses its model: the
+    boosters returned still make the search's predictions
+    """
+    _, _, labels, features, _ = searched
+    good = {"good": features["good"]}
+    n_trials = el.ENSEMBLE_SIZE + 2
+    predictions, record, models = el.search(good, labels, n_trials=n_trials, n_jobs=1)
+    ranked = sorted(record["trials"], key=lambda t: (-t["tuning_auroc"], t["number"]))
+    assert len(ranked) == n_trials
+    assert record["members"] == [t["number"] for t in ranked[: el.ENSEMBLE_SIZE]]
+    assert len(models) == el.ENSEMBLE_SIZE
+    np.testing.assert_array_equal(
+        el.predict(models, good["good"]["held_out"]), predictions
+    )
+
+
+def test_a_search_shorter_than_its_representations_queues_none_first(
+    searched, monkeypatch
+):
+    """with fewer trials than representations, they can't each be tried first,
+    so none is queued and every trial draws its representation"""
+    _, _, labels, features, _ = searched
+    monkeypatch.setattr(
+        optuna.Study, "enqueue_trial", lambda *a, **k: pytest.fail("queued")
+    )
+    predictions, record, models = el.search(features, labels, n_trials=1, n_jobs=1)
+    [trial] = record["trials"]
+    assert trial["representation"] in features
+    assert record["representation"] == trial["representation"]
+    assert record["members"] == [0] and len(models) == 1
+    assert predictions.shape == labels["held_out"].shape
 
 
 # ------------------------------------------------------------- the scorer

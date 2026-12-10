@@ -929,7 +929,7 @@ def test_the_scores_are_written_beside_the_inference_tables_unless_told_otherwis
 
 
 def test_verbose_save_all_summarizes_the_scores_it_writes(
-    processed, target_token, tmp_path, monkeypatch
+    processed, target_token, tmp_path, monkeypatch, fast_bootstrap
 ):
     """
     `save_all` assembles its table as a `pl.DataFrame`, but

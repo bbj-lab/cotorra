@@ -23,7 +23,7 @@ more than it makes a useful model.
 Every command runs from the `mimic-iv-demo` directory that cocoa's recipe leaves,
 with the timelines in `processed/demo`. You'll need Python 3.11 to 3.14 and, on a
 Mac, Apple silicon (PyTorch no longer builds for Intel Macs). The numbers below
-come from cotorra 26.11.1 and cocoa 26.11.0 on an Apple M5 Pro, where steps 1 to
+come from cotorra 26.12.1 and cocoa 26.12.0 on an Apple M5 Pro, where steps 1 to
 5 take about 5 minutes on its GPU, or 9 on its CPU alone; yours will differ a
 little. They write about 160 MB, most of it to `output/demo`, and some 30 MB to
 Hugging Face's datasets cache (`~/.cache/huggingface/datasets`, unless `HF_HOME`
@@ -35,7 +35,7 @@ Install cotorra in cocoa's environment, or in a new one, since it installs cocoa
 too:
 
 ```sh
-pip install -U 'cotorra>=26.11.1' \
+pip install -U 'cotorra>=26.12.1' \
     --index-url https://download.pytorch.org/whl/cu128 \
     --extra-index-url https://pypi.org/simple
 ```
@@ -50,7 +50,7 @@ else on a Mac's GPU, and else on the CPU, so with an NVIDIA GPU, check that
 new environment, since pip would leave behind the CUDA 13 libraries it installed
 first. The environment takes about 1.5 GB of disk on a Mac, and several times
 that on Linux. To run cocoa's recipe in a new environment too, install
-`'cotorra[demo]>=26.11.1'` this way before you start it: the `demo` extra brings
+`'cotorra[demo]>=26.12.1'` this way before you start it: the `demo` extra brings
 the clifpy and DuckDB that `cocoa get-demo` needs.
 
 ## 1. Cut the timelines at 6 hours
@@ -112,13 +112,13 @@ Every tenth of the way, cotorra scores the model on the 39 tuning
 hospitalizations and prints a line such as this one, the last:
 
 ```
-{'eval_loss': '4.518', 'eval_x_ent_loss': '2.248', 'eval_balanced_toi_loss': '0.01488', 'eval_quantile_token_loss': '0.03946', ...}
+{'eval_loss': '4.474', 'eval_x_ent_loss': '2.246', 'eval_balanced_toi_loss': '0.01501', 'eval_quantile_token_loss': '0.03855', ...}
 ```
 
 `eval_x_ent_loss` is the cross-entropy of each next token, in nats: 7.0 for a
 model that guesses evenly among the vocabulary's 1,115 tokens, 5.9 for one that
 knows only how common each token is, and 2.9 for one that also knows how often
-each token follows each other one. Here it falls from 5.3 at the first evaluation
+each token follows each other one. Here it falls from 5.5 at the first evaluation
 to 2.25 at the last. `eval_loss`, which training minimizes, adds 50 times
 `eval_quantile_token_loss` and 20 times `eval_balanced_toi_loss`, two terms that
 the shipped config asks for.
@@ -129,9 +129,7 @@ time, for a model that ends near 2.9. cotorra writes the model to
 `output/demo/mdl-demo/` and the config it trained with to
 `output/demo/mdl-demo-training.yaml`, and Hugging Face's trainer leaves its best
 checkpoint, with the optimizer's state, in `output/demo/checkpoint-560/`. The
-warnings are harmless: on a Mac, PyTorch notes as every `cotorra` command starts
-that `Redirects are currently not supported in MacOs`, and warns at each
-evaluation that the
+warnings are harmless: on a Mac, PyTorch warns at each evaluation that the
 `'pin_memory' argument is set as true but not supported on MPS now`; without a
 token, the Hugging Face Hub may warn that
 `You are sending unauthenticated requests to the HF Hub`; and as training reloads
@@ -164,7 +162,8 @@ The shipped scoring config names 15 outcomes: `XFR-IN//icu`, `RESP//imv`,
 `DSCG//expired`, `ASMT//cam_total_yes`, and 11 `LABEL//` tokens. For each,
 `cotorra rep-based-score` fits a LightGBM classifier to the representations of
 the training hospitalizations in which the outcome didn't come in the first 6
-hours, to predict whether it comes later, and scores the held-out ones, writing
+hours, to predict whether it comes later, stopping once its predictions for the
+tuning hospitalizations stop improving, and scores the held-out ones, writing
 `processed/demo/scores-rep-based-mdl-demo.parquet`, with a `<token>_rep_score`
 column for each outcome. With `--verbose`, it logs a 95% bootstrap interval for
 each outcome's ROC AUC, PR AUC, and Brier score on the held-out hospitalizations
@@ -172,11 +171,11 @@ scored for it, as for `ASMT//cam_total_yes`, a positive screen for delirium by
 the Confusion Assessment Method, which 9 of the 62 scored for it go on to have:
 
 ```
-INFO     🦜 [18:08:55EST] tt='ASMT//cam_total_yes'
-INFO     🦜 [18:08:55EST] method='rep'
-INFO     🦜 [18:08:57EST] roc_auc: [0.695 0.943]
-INFO     🦜 [18:08:57EST] pr_auc : [0.151 0.765]
-INFO     🦜 [18:08:57EST] brier  : [0.056 0.202]
+INFO     🦜 [14:59:18EST] tt='ASMT//cam_total_yes'
+INFO     🦜 [14:59:18EST] method='rep'
+INFO     🦜 [14:59:21EST] roc_auc: [0.668 0.95 ]
+INFO     🦜 [14:59:21EST] pr_auc : [0.19  0.845]
+INFO     🦜 [14:59:21EST] brier  : [0.054 0.164]
 ```
 
 With so few hospitalizations, most outcomes come later in a handful of them at
@@ -184,11 +183,9 @@ most, and their intervals run wide. `LABEL//hyperna_init` and `LABEL//hypok_init
 come later in none of the held-out hospitalizations, so their ROC AUCs are
 `[nan nan]`, after warnings that cotorra is
 `using stratified sampling due to rarity` and numpy's
-`All-NaN slice encountered`. On data this small, LightGBM also warns thousands of
-times that it found `No further splits with positive gain`. Scoring takes about
-half a minute. `--estimator logistic-CV-z` fits logistic regression instead,
-writing over the same scores file unless `-o` names another directory, which has
-to exist.
+`All-NaN slice encountered`. Scoring takes about half a minute.
+`--estimator logistic-CV-z` fits logistic regression instead, writing over the
+same scores file unless `-o` names another directory, which has to exist.
 
 ## 5. Set the scores against baselines
 
@@ -211,9 +208,9 @@ same intervals as step 4, which for `ASMT//cam_total_yes` come to:
 
 | features                 | ROC AUC         | PR AUC          | Brier           |
 | ------------------------ | --------------- | --------------- | --------------- |
-| step 4's representations | `[0.695 0.943]` | `[0.151 0.765]` | `[0.056 0.202]` |
-| token counts             | `[0.568 0.937]` | `[0.132 0.662]` | `[0.066 0.217]` |
-| tsfresh                  | `[0.761 0.95 ]` | `[0.163 0.755]` | `[0.069 0.224]` |
+| step 4's representations | `[0.668 0.95 ]` | `[0.19  0.845]` | `[0.054 0.164]` |
+| token counts             | `[0.54  0.923]` | `[0.112 0.725]` | `[0.057 0.167]` |
+| tsfresh                  | `[0.701 0.914]` | `[0.129 0.574]` | `[0.058 0.187]` |
 
 Every interval for ROC AUC lies above 0.5, but with 9 positive screens among the
 62, they overlap too much for any of the three to do clearly better than the
@@ -294,6 +291,23 @@ with `--verbose` logs the same intervals as step 4, for each of the three.
 - The shipped configs number positions by time as well as by token. To train that
   way, leave `'~time_based_rope'` out of steps 2 and 3 both; step 6 then runs the
   model on positions it never saw.
+- A third baseline, the LightGBM baseline of Steinberg, Ahmed & Wornow (see
+  [Baseline scoring](../guide/scoring/baselines.md)), takes about 2 minutes:
+
+    ```sh
+    cotorra baseline-score -p processed/demo --baseline lightgbm-ehr --verbose
+    ```
+
+    For each outcome, it fits LightGBM 50 times, with parameters drawn at random,
+    to statistics of each code's events before the cut, the events tsfresh
+    summarizes, and averages the five fits that do best on the tuning
+    hospitalizations. For `ASMT//cam_total_yes`, that comes to `[0.707 0.961]`
+    for ROC AUC, `[0.187 0.822]` for PR AUC, and `[0.061 0.169]` for Brier. It
+    writes `processed/demo/scores-lightgbm-ehr-lightGBM.parquet`, with each
+    outcome's trials and fitted models beside it, and scores NaN the 3 outcomes
+    that none of the tuning hospitalizations go on to have, since it picks its
+    fits by their ROC AUC there.
+
 - [Transfer learning](transfer-learning.md) applies a model trained on one
   dataset to others, and cocoa's
   [tokenizer-transfer recipe](https://cocoa-tokenizer.readthedocs.io/latest/recipes/tokenizer-transfer/)

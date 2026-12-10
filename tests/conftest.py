@@ -92,6 +92,28 @@ def tiny_split_leaves(monkeypatch) -> None:
     )
 
 
+@pytest.fixture
+def fast_bootstrap(monkeypatch) -> list[dict]:
+    """
+    `summarize_preds`'s bootstrap cut to a few resamples, recording how it's
+    asked for each interval. For tests of what gets summarized rather than of
+    the intervals themselves: the shipped 10,000 resamples take 12-18 s for each
+    score column, however few its rows (sklearn's metrics cost most of a
+    millisecond a call), which was over half the suite's time
+    """
+    import cotorra.logger  # here, not at import: it imports torch
+    from cotorra.util import bootstrap_ci
+
+    asked = []
+
+    def bootstrap(y_true, y_score, **kwargs):
+        asked.append(kwargs)
+        return bootstrap_ci(y_true, y_score, **kwargs | {"n_samples": 20})
+
+    monkeypatch.setattr(cotorra.logger, "bootstrap_ci", bootstrap)
+    return asked
+
+
 @pytest.fixture(scope="session")
 def boosters_usable() -> dict[str, bool]:
     """

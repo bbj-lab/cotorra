@@ -1,7 +1,8 @@
 ---
 description:
     Reference for the scorers, RepBasedScorer and its estimators,
-    GenerativeScorer, and the BagOfTokensScorer and TsfreshScorer baselines.
+    GenerativeScorer, and the BagOfTokensScorer, TsfreshScorer and
+    LightGBMEHRScorer baselines.
 ---
 
 # Scoring
@@ -27,11 +28,12 @@ four side by side.
 > LightGBM and XGBoost, the boosters that [`RepBasedScorer`](#repbasedscorer)
 > and the [baselines](#baselinescorer) fit, look for Homebrew's OpenMP runtime,
 > `libomp`, while PyTorch brings its own: without Homebrew's, importing
-> `cotorra.scorer_rep_based` or `cotorra.baselines` fails, and with it, a process
+> `cotorra.scorer_rep_based` or `cotorra.baselines` (or `cotorra.boosters` and
+> `cotorra.ehr_lightgbm`, which they build on) fails, and with it, a process
 > holding both runtimes can crash. The `cotorra` command sees to this itself,
 > starting again with PyTorch's runtime first on `DYLD_LIBRARY_PATH`. To import
-> either module in Python of your own, such as a notebook, set that before Python
-> starts:
+> any of these modules in Python of your own, such as a notebook, set that before
+> Python starts:
 >
 > ```sh
 > export DYLD_LIBRARY_PATH="$(python -c 'import os, torch; print(os.path.dirname(torch.__file__))')/lib"
@@ -115,6 +117,7 @@ asynchronously in batches and the scores are written to a parquet file.
 > ```sh
 > cotorra baseline-score -p processed/
 > cotorra baseline-score -p processed/ --baseline tsfresh
+> cotorra baseline-score -p processed/ --baseline lightgbm-ehr
 > ```
 <!-- prettier-ignore-end -->
 
@@ -153,31 +156,74 @@ an indicator of its absence, then scales each feature by its largest magnitude.
 
 ## `LightGBMEHRScorer`
 
-`LightGBMEHRScorer` is the LightGBM baseline of Steinberg, Ahmed & Wornow,
-_A Simple LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
+`LightGBMEHRScorer` is the LightGBM baseline of Steinberg, Ahmed & Wornow, _A
+Simple LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
 Prediction_ (ML4H 2026;
 [KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
 reimplemented from its documented protocol (the original's code carries no
-license, so none of it is copied) on the same past `meds.parquet` rows and codes as
-[`TsfreshScorer`](#tsfreshscorer). [`ehr_events`](#ehr_events) reads them into
+license, so none of it is copied) on the same past `meds.parquet` rows and codes
+as [`TsfreshScorer`](#tsfreshscorer). [`ehr_events`](#ehr_events) reads them into
 events timed back from the threshold, [`ehr_features`](#ehr_features) summarizes
 each code over the whole past (`summary`) or its earlier and recent parts too
-(`visit_halves`), and [`search`](#search) draws each outcome's representation
-and LightGBM parameters at random, averaging the best five trials. Where the
-original keeps sparse matrices, zero shifted out of the way of LightGBM's
-zero-as-missing, these are dense, missing as a nan, which LightGBM reads alike.
+(`visit_halves`), and [`search`](#search) draws each outcome's representation and
+LightGBM parameters at random, averaging the best five trials on the logit scale
+([`logit_mean`](#logit_mean)). Where the original keeps sparse matrices, zero
+shifted out of the way of LightGBM's zero-as-missing, these are dense, missing as
+a nan, which LightGBM reads alike. Its `save_all` saves each outcome's ensemble
+beside the scores, which [`load_ensemble`](#load_ensemble) reads back and
+[`predict`](#predict) scores with. Its `ensemble.json` holds what builds the
+features the ensemble was fit on, so it scores other timelines (an inference
+table, and the `meds.parquet` it was cut from) as it scored the held-out split:
+
+```python
+import polars as pl
+
+from cotorra import ehr_lightgbm
+from cotorra.baselines import past_meds
+
+boosters, meta = ehr_lightgbm.load_ensemble(
+    "processed/scores-lightgbm-ehr-lightGBM.models/DSCG%2F%2Fexpired"
+)
+table = pl.scan_parquet("processed/held_out_for_inference.parquet")
+past = past_meds(table, pl.scan_parquet("processed/meds.parquet"))
+events, hours = ehr_lightgbm.ehr_events(table, past, meta["numeric"])
+X, _ = ehr_lightgbm.ehr_features(
+    events,
+    hours,
+    meta["numeric"],
+    meta["occurrence"],
+    meta["representation"],
+    meta["split_hours"],
+)
+scores = ehr_lightgbm.predict(boosters, X)
+```
+
+`scores` has a score for every row, where the scores file leaves NaN for a row
+whose past already holds the outcome.
 
 ::: cotorra.baselines.LightGBMEHRScorer
 
+### `ehr_events`
+
 ::: cotorra.ehr_lightgbm.ehr_events
+
+### `ehr_features`
 
 ::: cotorra.ehr_lightgbm.ehr_features
 
+### `search`
+
 ::: cotorra.ehr_lightgbm.search
+
+### `logit_mean`
 
 ::: cotorra.ehr_lightgbm.logit_mean
 
+### `predict`
+
 ::: cotorra.ehr_lightgbm.predict
+
+### `load_ensemble`
 
 ::: cotorra.ehr_lightgbm.load_ensemble
 
@@ -207,6 +253,30 @@ default), logistic regression, and XGBoost, under the names
 [`EstimatorType`](#estimatortype) gives them.
 
 ::: cotorra.baselines.BaselineEstimator
+
+## Booster defaults
+
+[`RepBasedScorer`](#repbasedscorer) and the [baselines](#baselinescorer) build
+LightGBM and XGBoost from [`lightgbm`](#lightgbm) and [`xgboost`](#xgboost): the
+classification defaults that Holzmüller, Grinsztajn & Steinwart tuned across one
+benchmark of tabular datasets and checked on another
+([Better by Default, NeurIPS 2024](https://arxiv.org/abs/2407.04491)). When any
+of the tuning split's rows is scored, they hand the booster's `fit`
+[`fit_kwargs`](#fit_kwargs), so that it stops early on that split's log loss and
+predicts from its best round; otherwise it fits all 1,000 rounds.
+[`LightGBMEHRScorer`](#lightgbmehrscorer) searches LightGBM's parameters instead.
+
+### `lightgbm`
+
+::: cotorra.boosters.lightgbm
+
+### `xgboost`
+
+::: cotorra.boosters.xgboost
+
+### `fit_kwargs`
+
+::: cotorra.boosters.fit_kwargs
 
 ## Feature helpers
 

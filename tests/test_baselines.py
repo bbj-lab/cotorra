@@ -542,7 +542,7 @@ def test_scores_go_to_the_output_home_when_one_is_given(
 
 @pytest.mark.parametrize("featurization", FEATURIZATIONS)
 def test_save_all_verbose_summarizes_the_scores_it_wrote(
-    marked, single_token_cfg_path, featurization
+    marked, single_token_cfg_path, featurization, fast_bootstrap
 ):
     """under the featurization's name, which `summarize_preds` has to be told:
     left to look for the other scorers' methods, it would log no intervals"""
@@ -928,7 +928,7 @@ def test_tsfresh_finds_a_code_that_foretells_the_outcome(
 
 
 def test_tsfresh_save_all_writes_and_summarizes_its_scores(
-    processed, tsfresh_scorer, target_token
+    processed, tsfresh_scorer, target_token, fast_bootstrap
 ):
     tsfresh_scorer.logger.addHandler(capture := Capture())
     try:

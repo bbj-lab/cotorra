@@ -77,8 +77,9 @@ cotorra generative-score \
 
 To set those scores against baselines that need no trained model, score the same
 outcomes from a bag of each timeline's tokens before the threshold (`counts` or
-`one-hot`), or from tsfresh's minimal features of its `meds.parquet` rows before
-it (`tsfresh`):
+`one-hot`), from tsfresh's minimal features of its `meds.parquet` rows before it
+(`tsfresh`), or with the LightGBM-EHR baseline's search over per-code statistics
+of those rows (`lightgbm-ehr`):
 
 ```sh
 cotorra baseline-score \

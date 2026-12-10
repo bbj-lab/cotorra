@@ -11,12 +11,12 @@ Scoring produces a score for each outcome of interest on the held-out split.
 Three approaches read it off a trained model, and baselines that need no model
 give those scores something to be set against:
 
-| Approach                                                  | Run                                                    | Needs                                                       | Scores in                                    |
-| --------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------- | -------------------------------------------- |
-| [Representation-based](rep-based.md)                      | `cotorra extract`, then `rep-based-score`              | a trained model                                             | `scores-rep-based-…`                         |
-| [Generative](generative.md)                               | `cotorra generative-score`                             | a trained model, and the `gen` extra (Linux, an NVIDIA GPU) | `scores-generative-…`                        |
-| [Supervised training heads](supervised-training-heads.md) | `cotorra train` with a head, then `extract -d` or `-t` | a model trained with a supervised head                      | `features-held_out-…`                        |
-| [Baselines](baselines.md)                                 | `cotorra baseline-score`                               | no model (cocoa's `meds.parquet`, for tsfresh)              | `scores-bag-of-tokens-…`, `scores-tsfresh-…` |
+| Approach                                                  | Run                                                    | Needs                                                           | Scores in                                                             |
+| --------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [Representation-based](rep-based.md)                      | `cotorra extract`, then `rep-based-score`              | a trained model                                                 | `scores-rep-based-…`                                                  |
+| [Generative](generative.md)                               | `cotorra generative-score`                             | a trained model, and the `gen` extra (Linux, an NVIDIA GPU)     | `scores-generative-…`                                                 |
+| [Supervised training heads](supervised-training-heads.md) | `cotorra train` with a head, then `extract -d` or `-t` | a model trained with a supervised head                          | `features-held_out-…`                                                 |
+| [Baselines](baselines.md)                                 | `cotorra baseline-score`                               | no model (cocoa's `meds.parquet`, for tsfresh and LightGBM-EHR) | `scores-bag-of-tokens-…`, `scores-tsfresh-…`, `scores-lightgbm-ehr-…` |
 
 - **Representation-based scoring** fits a lightweight estimator on the hidden
   states a trained model extracts.
@@ -26,7 +26,8 @@ give those scores something to be set against:
   language-modelling head to predict an outcome directly, and reads the scores
   off it.
 - **Baselines** fit the same estimators on features of the timelines alone: a bag
-  of their tokens, or tsfresh's statistics of their raw rows.
+  of their tokens, or statistics of their raw rows, tsfresh's or those of the
+  LightGBM-EHR baseline, which searches LightGBM's parameters for each outcome.
 
 <figure markdown="span">
   ![Three panels. Representation-based: the model represents the training and tuning timelines, a classifier for each outcome is fit on those representations, and each classifier predicts its outcome from a held-out timeline's representation. Generative: the model samples N continuations of a held-out timeline, and an outcome's score is the fraction of them it appears in. Supervised training heads: a model with discharge, time-to-event, and next-token heads trains on the training and tuning timelines, then predicts a held-out timeline's discharge and time to event.](../../img/scoring-approaches.svg)

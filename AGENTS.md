@@ -208,9 +208,10 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
       `input_ids`, `s_elapsed_past` under `time_based_rope`), never anything that
       gives the outcome away, since `Extractor.extract_final` writes the batch
       back out beside the features.
-    - `meds.parquet`: read only by `TsfreshScorer`, up to the last token of each
-      row's `tokens_past` (`baselines.past_meds`). Baselines never read an
-      inference table's `tokens` or `times`, which hold the future too.
+    - `meds.parquet`: read only by `TsfreshScorer` and `LightGBMEHRScorer`, up to
+      the last token of each row's `tokens_past` (`baselines.past_meds`).
+      Baselines never read an inference table's `tokens`, which hold the future
+      too, nor its `times` past that last token.
 - **`Loader` caches and weights.** Per-split `{split}_tokens_times.parquet`
   caches add `s_elapsed` and `hours_to_next_token` (the TNT target, nan on a
   record's last token), regenerated when `tokens_times.parquet` is newer or a

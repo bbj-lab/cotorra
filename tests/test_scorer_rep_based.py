@@ -208,7 +208,7 @@ def test_save_all_writes_a_scores_parquet_with_rep_score_column(
 
 
 def test_save_all_verbose_summarizes_without_raising(
-    scorer_data, fake_model_home, single_token_cfg_path
+    scorer_data, fake_model_home, single_token_cfg_path, fast_bootstrap
 ):
     """`summarize_preds` runs a bootstrap over the written scores"""
     make_scorer(scorer_data, fake_model_home, cfg=single_token_cfg_path).save_all(

@@ -40,15 +40,14 @@ score is NaN, with a warning, and `--verbose` passes over it.
 `scoring.yaml`, it reads only the outcomes to score (see
 [Configuration](index.md#configuration)).
 
-LightGBM and XGBoost take the classification defaults that Holzmüller,
-Grinsztajn and Steinwart tuned across one benchmark of tabular datasets and
-checked on another
-([Better by Default, NeurIPS 2024](https://arxiv.org/abs/2407.04491)): for
-LightGBM, a learning rate of 0.04, 50 leaves, at least 40 rows in a leaf and 75%
-of the rows bagged for each tree; for XGBoost, a learning rate of 0.08, a depth
-of 6 and 65% of the rows. Each fits up to 1,000 rounds, stopping once the tuning
-split's log loss hasn't improved for 300, and predicts from its best round, so a
-rare outcome isn't fit until its scores are noise.
+LightGBM and XGBoost take the classification defaults that Holzmüller, Grinsztajn
+and Steinwart tuned across one benchmark of tabular datasets and checked on
+another ([Better by Default, NeurIPS 2024](https://arxiv.org/abs/2407.04491)):
+for LightGBM, a learning rate of 0.04, 50 leaves, at least 40 rows in a leaf and
+75% of the rows bagged for each tree; for XGBoost, a learning rate of 0.08, a
+depth of 6 and 65% of the rows. Each fits up to 1,000 rounds, stopping once the
+tuning split's log loss hasn't improved for 300, and predicts from its best
+round, so a rare outcome isn't fit until its scores are noise.
 
 ## Transfer
 

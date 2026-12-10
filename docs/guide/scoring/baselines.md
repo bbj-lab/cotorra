@@ -1,7 +1,8 @@
 ---
 description:
     Score the same outcomes with no model, for a model's scores to be set
-    against, from bags of each timeline's past tokens or from tsfresh features.
+    against, from bags of past tokens, tsfresh features, or the LightGBM-EHR
+    baseline.
 ---
 
 # Baseline scoring
@@ -10,8 +11,8 @@ description:
 > [!EXAMPLE] `cotorra baseline-score`
 >
 > Reads the inference tables in the processed data directory `-p` (and, for
-> `--baseline tsfresh` or `lightgbm-ehr`, its `meds.parquet`) and writes the scores there, or to
-> `-o` if given; it needs no model (see the
+> `--baseline tsfresh` or `lightgbm-ehr`, its `meds.parquet`) and writes the
+> scores there, or to `-o` if given; it needs no model (see the
 > [CLI reference](../../api/cli.md#cotorra-baseline-score) for every option):
 >
 > ```sh
@@ -57,7 +58,8 @@ holds), and scores the held-out split's. `--baseline` picks the features:
   the train split and stopped early (100 rounds, of up to 5,000) on the tuning
   split's AUROC; the held-out scores average, on the logit scale, the best five
   trials of the best trial's representation. It always fits LightGBM, so takes no
-  `--estimator`, and `--n-jobs` sets LightGBM's threads.
+  `--estimator`, and `--n-jobs` sets LightGBM's threads: all of them by default,
+  as with 0, where tsfresh's 0 means none but the one process.
 
 `--estimator` picks LightGBM (the default) or XGBoost, set as for
 `rep-based-score`, or logistic regression, which scales each feature by its
@@ -80,14 +82,14 @@ has to keep its work under `if __name__ == "__main__":`.
 
 Extracting takes hours on a full dataset, so `--features-home <dir>` keeps the
 features: the first run extracts them and saves them to `<dir>`, and a later run
-given the same directory reads them back instead, to fit another `--estimator`
-or score other outcomes. They're read only if extracted from the same inputs:
-the same cotorra and tsfresh versions, and each split's inference table and
+given the same directory reads them back instead, to fit another `--estimator` or
+score other outcomes. They're read only if extracted from the same inputs: the
+same cotorra and tsfresh versions, and each split's inference table and
 `meds.parquet` (from `--processed-data-home`, or `--training-home` for train and
 tuning) unchanged in size and modification time. Otherwise the run says which
 changed, extracts again, and saves over them. A copy kept with its times
-(`cp -p`, `rsync -a`) still matches. The features are a row per timeline, so
-keep `<dir>` wherever the data may go.
+(`cp -p`, `rsync -a`) still matches. The features are a row per timeline, so keep
+`<dir>` wherever the data may go.
 
 ## Outputs
 
@@ -106,8 +108,10 @@ keep `<dir>` wherever the data may go.
   that no two outcomes share one: `DSCG%2F%2Fexpired/`), the ensemble itself:
   each member's LightGBM model, best first (`member_<k>.txt`, its features
   named), and `ensemble.json`, what builds their features (representation, kinds
-  of code, the split of a past). Read one back with `ehr_lightgbm.load_ensemble`,
-  and score with `ehr_lightgbm.predict`.
+  of code, the split of a past). Read one back with
+  [`ehr_lightgbm.load_ensemble`](../../api/scoring.md#load_ensemble), and score
+  with [`ehr_lightgbm.predict`](../../api/scoring.md#predict) (see the
+  [example](../../api/scoring.md#lightgbmehrscorer)).
 - `tsfresh-<split>.parquet` and `tsfresh.json` in `--features-home`, if given —
   each split's features, a row for each row of its inference table and a column
   for each feature, and the manifest of their names and what they were extracted

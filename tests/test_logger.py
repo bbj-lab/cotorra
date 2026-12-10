@@ -77,12 +77,14 @@ def preds_df():
     )
 
 
-def test_summarize_preds_handles_a_single_method_column(preds_df, logger, capture):
+def test_summarize_preds_handles_a_single_method_column(
+    preds_df, logger, capture, fast_bootstrap
+):
     logger.summarize_preds(preds_df, ["foo//bar"])
     assert any("method='rep'" in m for m in capture.messages)
 
 
-def test_summarize_preds_warns_on_non_finite_scores(logger, capture):
+def test_summarize_preds_warns_on_non_finite_scores(logger, capture, fast_bootstrap):
     n = 20
     future = [i % 2 == 0 for i in range(n)]
     score = [
@@ -97,23 +99,6 @@ def test_summarize_preds_warns_on_non_finite_scores(logger, capture):
     )
     logger.summarize_preds(df, ["foo//bar"])
     assert any("non-finite" in m for m in capture.messages)
-
-
-@pytest.fixture
-def fast_bootstrap(monkeypatch) -> list[dict]:
-    """`summarize_preds`'s bootstrap cut to a few resamples, recording how it's
-    asked for each interval"""
-    import cotorra.logger
-    from cotorra.util import bootstrap_ci
-
-    asked = []
-
-    def bootstrap(y_true, y_score, **kwargs):
-        asked.append(kwargs)
-        return bootstrap_ci(y_true, y_score, **kwargs | {"n_samples": 20})
-
-    monkeypatch.setattr(cotorra.logger, "bootstrap_ci", bootstrap)
-    return asked
 
 
 def test_summarize_preds_stratifies_the_bootstrap_for_a_rare_outcome(
