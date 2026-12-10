@@ -628,6 +628,7 @@ class LightGBMEHRScorer(BaselineScorer):
                 )
         self.n_trials, self.n_jobs = n_trials, n_jobs
         self.trials = {}  # each outcome's search, as `ehr_lightgbm.search` records it
+        self.models = {}  # each outcome's ensemble members, best first
         pasts = {
             s: past_meds(self.labels[s], pl.scan_parquet(self.home(s) / "meds.parquet"))
             for s in self.splits
@@ -650,16 +651,17 @@ class LightGBMEHRScorer(BaselineScorer):
         )
         numeric = sorted(kinds.filter("v")["kind"])
         occurrence = sorted(kinds.filter(~pl.col("v"))["kind"])
+        self.kinds = dict(numeric=numeric, occurrence=occurrence)
         self.split_hours = 0.5 * float(np.median(hours["train"]))
-        self.features = {
-            rep: {
-                s: ehr_lightgbm.ehr_features(
-                    events[s], hours[s], numeric, occurrence, rep, self.split_hours
-                )[0]
-                for s in self.splits
-            }
-            for rep in representations
-        }
+        self.features, self.feature_names = {}, {}
+        for rep in representations:
+            self.features[rep] = {}
+            for s in self.splits:
+                self.features[rep][s], self.feature_names[rep] = (
+                    ehr_lightgbm.ehr_features(
+                        events[s], hours[s], numeric, occurrence, rep, self.split_hours
+                    )
+                )
         self.logger.info(
             f"lightgbm-ehr: {len(numeric)} measured and {len(occurrence)} other "
             f"kinds; pasts split {self.split_hours:.2f}h before the threshold; "
@@ -693,15 +695,18 @@ class LightGBMEHRScorer(BaselineScorer):
                     + (" (on the tuning split)" if s == "tuning" else "")
                 )
                 return np.full(valid["held_out"].shape, np.nan)
-        predictions, self.trials[target_token] = ehr_lightgbm.search(
-            {
-                rep: {s: f[s][valid[s]] for s in self.splits}
-                for rep, f in self.features.items()
-            },
-            labels,
-            n_trials=self.n_trials,
-            n_jobs=self.n_jobs,
-            logger=self.logger,
+        predictions, self.trials[target_token], self.models[target_token] = (
+            ehr_lightgbm.search(
+                {
+                    rep: {s: f[s][valid[s]] for s in self.splits}
+                    for rep, f in self.features.items()
+                },
+                labels,
+                n_trials=self.n_trials,
+                n_jobs=self.n_jobs,
+                logger=self.logger,
+                feature_names=self.feature_names,
+            )
         )
         scores = np.full(valid["held_out"].shape, np.nan)
         scores[valid["held_out"]] = predictions
@@ -712,12 +717,41 @@ class LightGBMEHRScorer(BaselineScorer):
         return scores
 
     def save_all(self, verbose: bool = False) -> None:
-        """as `BaselineScorer`'s, and each outcome's trials beside the scores
-        (`<scores>.trials.json`)"""
+        """as `BaselineScorer`'s, and beside the scores each outcome's trials
+        (`<scores>.trials.json`) and ensemble (`save_models`)"""
         super().save_all(verbose)
         self.output_home.with_suffix(".trials.json").write_text(
             json.dumps(self.trials, indent=1)
         )
+        self.save_models()
+
+    def save_models(self, home: pathlib.Path | str | None = None) -> None:
+        """each scored outcome's ensemble, under `home` (by default
+        `<scores>.models/`) in `<outcome, / as _>/`: its members' LightGBM
+        models, best first (`member_<k>.txt`), and `ensemble.json`, what builds
+        their features from a past: the representation, the kinds of code, and
+        the split of a past into earlier and recent. `ehr_lightgbm.load_ensemble`
+        reads one back"""
+        home = pathlib.Path(home or self.output_home.with_suffix(".models"))
+        for token, members in self.models.items():
+            d = home / token.replace("/", "_")
+            d.mkdir(parents=True, exist_ok=True)
+            for k, b in enumerate(members):
+                b.save_model(d / f"member_{k}.txt")
+            record = self.trials[token]
+            (d / "ensemble.json").write_text(
+                json.dumps(
+                    dict(
+                        target_token=token,
+                        representation=record["representation"],
+                        members=record["members"],
+                        split_hours=self.split_hours,
+                        **self.kinds,
+                        feature_names=self.feature_names[record["representation"]],
+                    ),
+                    indent=1,
+                )
+            )
 
 
 if __name__ == "__main__":

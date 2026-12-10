@@ -8,8 +8,10 @@ of each timeline's past, searched jointly with LightGBM's hyperparameters, the
 top five trials averaged
 """
 
+import collections
 import collections.abc
 import logging
+import re
 import typing
 
 import lightgbm as lgb
@@ -225,7 +227,8 @@ def search(
     n_jobs: int = -1,
     seed: int = 0,
     logger: logging.Logger | None = None,
-) -> tuple[np.ndarray, dict[str, typing.Any]]:
+    feature_names: dict[str, list[str]] | None = None,
+) -> tuple[np.ndarray, dict[str, typing.Any], list[lgb.Booster]]:
     """
     the protocol's search for one outcome: `n_trials` random draws (each
     representation first, once) of a representation in `features` (split ->
@@ -233,7 +236,9 @@ def search(
     on train and stopped early on the tuning split's AUROC; the representation
     of the best trial by that AUROC, and the held-out predictions averaged on
     the logit scale over its `ENSEMBLE_SIZE` best trials there. Returns those
-    predictions and a record of the trials
+    predictions, a record of the trials, and the members' boosters (cut at
+    their best iterations; their features named by `feature_names`, by
+    representation, if given)
     """
     import optuna
 
@@ -256,7 +261,15 @@ def search(
     datasets = {}
     for rep in representations:
         train = lgb.Dataset(
-            features[rep]["train"], y_train, params=fixed, free_raw_data=False
+            features[rep]["train"],
+            y_train,
+            params=fixed,
+            free_raw_data=False,
+            feature_name=(
+                lightgbm_names(feature_names[rep])
+                if feature_names and rep in feature_names
+                else "auto"
+            ),
         )
         datasets[rep] = (
             train,
@@ -293,9 +306,18 @@ def search(
                 tuning_auroc=float(auc),
                 best_iteration=int(it),
                 held_out=booster.predict(features[rep]["held_out"], num_iteration=it),
+                model=booster.model_to_string(num_iteration=it),
                 **params,
             )
         )
+        # only a trial among its representation's best ENSEMBLE_SIZE so far can
+        # end up a member: the others' models are let go, to bound the memory
+        ranked = sorted(
+            (t for t in trials if t["representation"] == rep),
+            key=lambda t: (-t["tuning_auroc"], t["number"]),
+        )
+        for t in ranked[ENSEMBLE_SIZE:]:
+            t.pop("model", None)
         if logger is not None:
             logger.info(
                 f"trial {number + 1}/{n_trials}: {rep}, tuning AUROC {auc:.4f} "
@@ -311,6 +333,49 @@ def search(
     record = dict(
         representation=best["representation"],
         members=[t["number"] for t in members],
-        trials=[{k: v for k, v in t.items() if k != "held_out"} for t in trials],
+        trials=[
+            {k: v for k, v in t.items() if k not in ("held_out", "model")}
+            for t in trials
+        ],
     )
-    return logit_mean([t["held_out"] for t in members]), record
+    return (
+        logit_mean([t["held_out"] for t in members]),
+        record,
+        [lgb.Booster(model_str=t["model"]) for t in members],
+    )
+
+
+def lightgbm_names(names: collections.abc.Sequence[str]) -> list[str]:
+    """`names` as LightGBM takes them: it refuses JSON's special characters in a
+    feature's name (a code's text value can hold a comma) and rewrites
+    whitespace, so each becomes `_`, a name made a duplicate by that numbered"""
+    out, seen = [], collections.Counter()
+    for name in names:
+        clean = re.sub(r'[,:\[\]{}"\s]', "_", name)
+        seen[clean] += 1
+        out.append(clean if seen[clean] == 1 else f"{clean}__{seen[clean]}")
+    return out
+
+
+def predict(
+    boosters: collections.abc.Sequence[lgb.Booster], X: np.ndarray
+) -> np.ndarray:
+    """an ensemble's predictions (`search`'s members, or `load_ensemble`'s) for
+    the rows of a feature matrix of its representation"""
+    return logit_mean([b.predict(X) for b in boosters])
+
+
+def load_ensemble(home) -> tuple[list[lgb.Booster], dict[str, typing.Any]]:
+    """an outcome's saved ensemble (`LightGBMEHRScorer.save_all`'s
+    `<scores>.models/<outcome>/`): its members' boosters, in rank order, and
+    what builds their features (`ensemble.json`)"""
+    import json
+    import pathlib
+
+    home = pathlib.Path(home)
+    meta = json.loads((home / "ensemble.json").read_text())
+    boosters = [
+        lgb.Booster(model_file=str(home / f"member_{k}.txt"))
+        for k in range(len(meta["members"]))
+    ]
+    return boosters, meta

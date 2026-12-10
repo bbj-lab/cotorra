@@ -6,6 +6,7 @@ import datetime
 import json
 import shutil
 
+import lightgbm as lgb
 import numpy as np
 import polars as pl
 import pytest
@@ -198,12 +199,12 @@ def searched():
         features["good"][s] = X
         features["noise"][s] = separable(n, rng, signal=False)[0]
         labels[s] = y
-    predictions, record = el.search(features, labels, n_trials=8, n_jobs=1)
-    return predictions, record, labels
+    predictions, record, models = el.search(features, labels, n_trials=8, n_jobs=1)
+    return predictions, record, labels, features, models
 
 
 def test_search_tries_each_representation_first_and_picks_the_one_that_works(searched):
-    predictions, record, labels = searched
+    predictions, record, labels, *_ = searched
     trials = record["trials"]
     assert [t["representation"] for t in trials[:2]] == ["good", "noise"]
     assert len(trials) == 8
@@ -213,7 +214,7 @@ def test_search_tries_each_representation_first_and_picks_the_one_that_works(sea
 
 
 def test_search_averages_the_best_five_of_the_winning_representation(searched):
-    _, record, _ = searched
+    _, record, *_ = searched
     good = sorted(
         (t for t in record["trials"] if t["representation"] == "good"),
         key=lambda t: (-t["tuning_auroc"], t["number"]),
@@ -227,15 +228,48 @@ def test_search_averages_the_best_five_of_the_winning_representation(searched):
 
 
 def test_search_is_reproducible(searched):
-    predictions, record, labels = searched
+    predictions, record, labels, *_ = searched
     rng = np.random.default_rng(0)
     features = {"good": {}, "noise": {}}
     for s, n in (("train", 600), ("tuning", 300), ("held_out", 300)):
         features["good"][s] = separable(n, rng, signal=True)[0]
         features["noise"][s] = separable(n, rng, signal=False)[0]
-    again, record_again = el.search(features, labels, n_trials=8, n_jobs=1)
+    again, record_again, _ = el.search(features, labels, n_trials=8, n_jobs=1)
     np.testing.assert_array_equal(predictions, again)
     assert record == record_again
+
+
+def test_search_returns_the_members_models_which_make_its_predictions(searched):
+    predictions, record, _, features, models = searched
+    assert 1 <= len(models) == len(record["members"]) <= el.ENSEMBLE_SIZE
+    by_number = {t["number"]: t for t in record["trials"]}
+    for b, m in zip(models, record["members"]):
+        assert b.current_iteration() == by_number[m]["best_iteration"]
+    np.testing.assert_array_equal(
+        el.predict(models, features["good"]["held_out"]), predictions
+    )
+    assert all("model" not in t for t in record["trials"])
+
+
+def test_lightgbm_names_clear_what_lightgbm_refuses_and_stay_distinct():
+    names = ["A//x_(3,_then)", "A//x_(3:_then)", "plain", 'q"{[]}" r']
+    clean = el.lightgbm_names(names)
+    assert clean == ["A//x_(3__then)", "A//x_(3__then)__2", "plain", "q_______r"]
+    X = np.random.default_rng(0).normal(size=(40, 4))
+    y = (X[:, 0] > 0).astype(float)
+    b = lgb.train(
+        dict(verbosity=-1, min_data_in_leaf=1), lgb.Dataset(X, y, feature_name=clean), 2
+    )
+    assert b.feature_name() == clean
+
+
+def test_search_takes_names_lightgbm_would_refuse(searched):
+    _, _, labels, features, _ = searched
+    names = {"good": ["a,b", "c", "d"], "noise": ["e", "f:g", "h"]}
+    _, _, models = el.search(
+        features, labels, n_trials=2, n_jobs=1, feature_names=names
+    )
+    assert models[0].feature_name() == el.lightgbm_names(names["good"])
 
 
 def test_a_tie_goes_to_the_earliest_trial(monkeypatch):
@@ -244,7 +278,7 @@ def test_a_tie_goes_to_the_earliest_trial(monkeypatch):
     rng = np.random.default_rng(1)
     labels = {s: (rng.random(200) < 0.5).astype(float) for s in SPLITS}
     flat = {s: np.zeros((200, 2), np.float32) for s in SPLITS}
-    _, record = el.search({"b": flat, "a": flat}, labels, n_trials=4, n_jobs=1)
+    _, record, _ = el.search({"b": flat, "a": flat}, labels, n_trials=4, n_jobs=1)
     assert record["representation"] == "b"
     assert record["members"] == [0, 2] or record["members"][0] == 0
 
@@ -350,6 +384,28 @@ def test_the_scorer_finds_the_marker_and_saves_its_trials(
     record = json.loads(scorer.output_home.with_suffix(".trials.json").read_text())
     assert len(record[target_token]["trials"]) == 4
     assert scorer.output_home.name == "scores-lightgbm-ehr-lightGBM.parquet"
+
+
+def test_the_saved_ensemble_reloads_and_reproduces_the_scores(scorer, target_token):
+    scorer.save_all()
+    home = scorer.output_home.with_suffix(".models") / target_token.replace("/", "_")
+    boosters, meta = el.load_ensemble(home)
+    record = scorer.trials[target_token]
+    assert meta["representation"] == record["representation"]
+    assert meta["members"] == record["members"] and len(boosters) == len(
+        record["members"]
+    )
+    assert meta["split_hours"] == scorer.split_hours
+    assert boosters[0].feature_name() == el.lightgbm_names(meta["feature_names"])
+    df = pl.read_parquet(scorer.output_home)
+    valid = ~df[f"{target_token}_past"].to_numpy()
+    X = scorer.features[meta["representation"]]["held_out"][valid]
+    np.testing.assert_allclose(
+        el.predict(boosters, X),
+        df[f"{target_token}_lightgbm_ehr_score"].to_numpy()[valid],
+        rtol=1e-12,
+        atol=0,
+    )
 
 
 @pytest.mark.parametrize("split", ["train", "tuning"])

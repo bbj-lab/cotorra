@@ -174,6 +174,10 @@ zero-as-missing, these are dense, missing as a nan, which LightGBM reads alike.
 
 ::: cotorra.ehr_lightgbm.logit_mean
 
+::: cotorra.ehr_lightgbm.predict
+
+::: cotorra.ehr_lightgbm.load_ensemble
+
 ## `Baseline`
 
 `Baseline` enumerates the baselines `cotorra baseline-score --baseline` offers:
