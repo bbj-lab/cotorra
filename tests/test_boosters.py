@@ -32,7 +32,6 @@ TD = {
         colsample_bylevel=0.9,
         tree_method="hist",
         max_bin=256,
-        early_stopping_rounds=300,
     ),
 }
 BUILD = {"lightGBM": boosters.lightgbm, "XGBoost": boosters.xgboost}
@@ -72,3 +71,20 @@ def test_boosters_stop_early_on_the_tuning_split_and_predict_from_the_best_round
     else:
         at_best = mdl.predict_proba(test_X, iteration_range=(0, best + 1))
     np.testing.assert_allclose(mdl.predict_proba(test_X), at_best)
+
+
+@pytest.mark.parametrize("name", list(TD))
+def test_boosters_fit_every_round_without_a_tuning_split(name, boosters_usable):
+    """as the scorers fit them when no tuning row is scored: XGBoost, built to
+    stop early, refused to fit without one"""
+    if not boosters_usable[name]:
+        pytest.skip(LIBOMP_HINT)
+    X, y, *_ = noisy_rare_outcome()
+    mdl = BUILD[name]().set_params(n_estimators=20)
+    mdl.fit(X, y)
+    rounds = (
+        mdl.booster_.current_iteration()
+        if name == "lightGBM"
+        else mdl.get_booster().num_boosted_rounds()
+    )
+    assert rounds == 20

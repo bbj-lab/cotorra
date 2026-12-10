@@ -39,7 +39,9 @@ def lightgbm() -> lgb.LGBMClassifier:
 
 
 def xgboost() -> xgb.XGBClassifier:
-    """XGBoost with the same paper's classification defaults (`XGB_TD_CLASS`)"""
+    """XGBoost with the same paper's classification defaults (`XGB_TD_CLASS`),
+    stopped early, as lightGBM is, only once `fit_kwargs` hands it the tuning
+    split"""
     return xgb.XGBClassifier(
         n_estimators=1000,
         learning_rate=0.08,
@@ -50,7 +52,6 @@ def xgboost() -> xgb.XGBClassifier:
         colsample_bylevel=0.9,
         tree_method="hist",
         max_bin=256,
-        early_stopping_rounds=EARLY_STOPPING_ROUNDS,
         eval_metric="logloss",
         n_jobs=-1,
     )
@@ -62,7 +63,9 @@ def fit_kwargs(
     """
     what `mdl.fit` takes to stop early on the tuning split's `eval_X` and
     `eval_y` (lightgbm 4.7 deprecates `eval_set` for `eval_X` and `eval_y`, which
-    xgboost's `fit` doesn't take); each predicts from its best round after
+    xgboost's `fit` doesn't take); each predicts from its best round after.
+    XGBoost's `fit` takes no patience either, so it's set on `mdl` here: set
+    from the start, it would refuse to fit without a tuning split
     """
     if isinstance(mdl, lgb.LGBMClassifier):
         return dict(
@@ -75,4 +78,5 @@ def fit_kwargs(
                 )
             ],
         )
+    mdl.set_params(early_stopping_rounds=EARLY_STOPPING_ROUNDS)
     return dict(eval_set=[(eval_X, eval_y)], verbose=False)

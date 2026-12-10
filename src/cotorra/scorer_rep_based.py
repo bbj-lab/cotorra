@@ -18,9 +18,9 @@ from cotorra import boosters
 from cotorra.configurable import Configurable, load_yaml
 from cotorra.util import labeled_outcomes, unfittable
 
-# the estimators `score_label` hands the tuning split to evaluate on (lightgbm's
-# `eval_X`/`eval_y`, xgboost's `eval_set`), when any of its rows is scored: they
-# only report on it
+# the estimators `score_label` hands the tuning split to stop early on
+# (`boosters.fit_kwargs`), when any of its rows is scored: lightgbm refuses an
+# empty one, and without one both fit every round
 EVAL_SET_ESTIMATORS = ("lightgbm", "xgboost")
 
 

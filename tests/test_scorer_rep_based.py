@@ -387,7 +387,7 @@ def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
 ):
     """
     where every tuning row's past holds the outcome: an empty eval set, which
-    lightgbm refuses, and which the boosters would only have reported on
+    lightgbm refuses, so the boosters fit every round (see test_boosters.py)
     """
     relabel(scorer_copy, "tuning", **{f"{target_token}_past": True})
     make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
@@ -395,6 +395,26 @@ def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
     )
     assert fit_spy["chosen"] == EXPECTED_ESTIMATOR[estimator_type]
     assert fit_spy["fit_kwargs"] == []
+
+
+@pytest.mark.parametrize("estimator_type", sorted(EVAL_KWARGS))
+def test_the_boosters_fit_for_real_with_no_tuning_row_scored(
+    scorer_copy, fake_model_home, target_token, estimator_type, boosters_usable
+):
+    """
+    as `fit_spy` can't show: built to stop early, XGBoost refused to fit with
+    no tuning split, ending the run
+    """
+    if not boosters_usable[estimator_type]:
+        pytest.skip(LIBOMP_HINT)
+    relabel(scorer_copy, "tuning", **{f"{target_token}_past": True})
+    scores = make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
+        target_token=target_token
+    )
+    held_out = pl.read_parquet(scorer_copy / "held_out_for_inference.parquet")
+    valid = ~held_out[f"{target_token}_past"].to_numpy().astype(bool)
+    assert np.isnan(scores[~valid]).all()
+    assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
 
 
 def test_a_scorer_without_its_directories_is_refused_by_name(tmp_path):

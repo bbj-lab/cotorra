@@ -390,6 +390,23 @@ def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
     assert fit_spy["fit_kwargs"] == {}
 
 
+@pytest.mark.parametrize("estimator_type", sorted(EVAL_KWARGS))
+def test_the_boosters_fit_for_real_with_no_tuning_row_scored(
+    processed_copy, target_token, estimator_type, boosters_usable
+):
+    """as `fit_spy` can't show: built to stop early, XGBoost refused to fit with
+    no tuning split (see tests/test_scorer_rep_based.py)"""
+    if not boosters_usable[estimator_type]:
+        pytest.skip(LIBOMP_HINT)
+    relabel(processed_copy, "tuning", **{f"{target_token}_past": True})
+    scores = BagOfTokensScorer(
+        processed_data_home=processed_copy, estimator_type=estimator_type
+    ).score_label(target_token=target_token)
+    valid, _ = held_out(processed_copy, target_token)
+    assert np.isnan(scores[~valid]).all()
+    assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
+
+
 def test_members_and_their_values_are_taken_alike(processed):
     """where `RepBasedScorer`, handed an `EstimatorType` member, fits lightGBM"""
     scorer = BagOfTokensScorer(
