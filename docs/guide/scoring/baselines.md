@@ -40,7 +40,9 @@ picks the features:
   for every other code (an order, a device, a transfer, a demographic, an
   assessment's text result, fused to its code as cocoa's tokenizer fuses them),
   how many times it comes up. A code a past lacks is missing.
-- `lightgbm-ehr`: the "simple LightGBM baseline" of Haghighi et al. (ML4H 2026;
+- `lightgbm-ehr`: the LightGBM baseline of Steinberg, Ahmed & Wornow, _A Simple
+  LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
+  Prediction_ (ML4H 2026;
   [KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
   reimplemented from its documented protocol on the same `meds.parquet` rows and
   codes as `tsfresh`. Each code with a value gets ten statistics (count, mean,

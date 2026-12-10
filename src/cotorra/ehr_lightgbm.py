@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 
 """
-the "simple LightGBM baseline" for structured EHR prediction (Haghighi et al.,
-ML4H 2026, github.com/KineticSystems/lightgbm-ehr-baseline), reimplemented for
-cocoa's meds.parquet from its documented protocol: per-code summary statistics
-of each timeline's past, searched jointly with LightGBM's hyperparameters, the
-top five trials averaged
+the LightGBM baseline of Steinberg, Ahmed and Wornow, "A Simple LightGBM
+Baseline Beats Most Deep Learning Methods for Structured EHR Prediction" (ML4H
+2026, Proceedings track; code, with no license, at
+github.com/KineticSystems/lightgbm-ehr-baseline), reimplemented for cocoa's
+meds.parquet from its documented protocol, none of its code copied: per-code
+summary statistics of each timeline's past, searched jointly with LightGBM's
+hyperparameters, the top five trials averaged
 """
 
 import collections

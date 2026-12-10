@@ -588,15 +588,16 @@ class TsfreshScorer(BaselineScorer):
 
 class LightGBMEHRScorer(BaselineScorer):
     """
-    the "simple LightGBM baseline" of Haghighi et al. (ML4H 2026; see
+    the LightGBM baseline of Steinberg, Ahmed and Wornow, "A Simple LightGBM Baseline
+    Beats Most Deep Learning Methods for Structured EHR Prediction" (ML4H 2026; see
     `ehr_lightgbm`), on each timeline's past meds rows (see `past_meds`) as
     `TsfreshScorer` reads them: for each outcome, `n_trials` random draws of a
-    representation (`summary`, per-code statistics of the whole past, or
-    `visit_halves`, of its earlier and recent halves too) and LightGBM's
-    parameters, fit on the train split and stopped early on the tuning split's
-    AUROC, the held-out scores averaged on the logit scale over the best
-    `ENSEMBLE_SIZE` trials of the best trial's representation. It always fits
-    LightGBM; `estimator_type` only names the file of scores
+    representation (`summary`, per-code statistics of the whole past, or `visit_halves`,
+    of its earlier and recent halves too) and LightGBM's parameters, fit on the train
+    split and stopped early on the tuning split's AUROC, the held-out scores averaged on
+    the logit scale over the best `ENSEMBLE_SIZE` trials of the best trial's
+    representation. It always fits LightGBM; `estimator_type` only names the file of
+    scores
     """
 
     def __init__(

@@ -153,9 +153,12 @@ an indicator of its absence, then scales each feature by its largest magnitude.
 
 ## `LightGBMEHRScorer`
 
-`LightGBMEHRScorer` is the "simple LightGBM baseline" of Haghighi et al.
-(ML4H 2026), reimplemented from its documented protocol (the original's code
-carries no license) on the same past `meds.parquet` rows and codes as
+`LightGBMEHRScorer` is the LightGBM baseline of Steinberg, Ahmed & Wornow,
+_A Simple LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
+Prediction_ (ML4H 2026;
+[KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
+reimplemented from its documented protocol (the original's code carries no
+license, so none of it is copied) on the same past `meds.parquet` rows and codes as
 [`TsfreshScorer`](#tsfreshscorer). [`ehr_events`](#ehr_events) reads them into
 events timed back from the threshold, [`ehr_features`](#ehr_features) summarizes
 each code over the whole past (`summary`) or its earlier and recent parts too
