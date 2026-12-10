@@ -48,13 +48,6 @@ def baseline(name: str, **kwargs):
     return cls(**defaults, **kwargs)
 
 
-# XGBoost's `min_child_weight=5` is a sum of hessians that the synthetic train
-# split's few dozen rows can't give both sides of any split, so it never splits
-# there and scores every row alike (see tests/test_scorer_rep_based.py); only
-# the AUC assertion is lifted
-NO_AUC_ON_TINY_TRAIN_SPLIT = {"XGBoost"}
-
-
 class Capture(logging.Handler):
     """collects a `Logger`'s messages, which don't propagate to `caplog`"""
 
@@ -198,7 +191,12 @@ def test_one_hot_marks_which_tokens_come_before_the_threshold(processed):
 @pytest.mark.parametrize("featurization", FEATURIZATIONS)
 @pytest.mark.parametrize("estimator_type", ESTIMATORS)
 def test_score_label_finds_a_token_that_foretells_the_outcome(
-    marked, target_token, estimator_type, featurization, boosters_usable
+    marked,
+    target_token,
+    estimator_type,
+    featurization,
+    boosters_usable,
+    tiny_split_leaves,
 ):
     if not boosters_usable.get(estimator_type, True):
         pytest.skip(LIBOMP_HINT)
@@ -213,14 +211,12 @@ def test_score_label_finds_a_token_that_foretells_the_outcome(
     assert scores.shape == valid.shape
     assert np.isnan(scores[~valid]).all()
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
-    if estimator_type not in NO_AUC_ON_TINY_TRAIN_SPLIT:
-        assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
+    assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
 
 
 # what `estimator` builds for each estimator type, the logistic regression's
 # preparation of the features being each baseline's own, and what the boosters
-# are handed to evaluate on: lightgbm 4.7 deprecates `eval_set` for `eval_X`
-# and `eval_y`, which xgboost's `fit` doesn't take
+# are handed to stop early on (see `boosters.fit_kwargs`)
 EXPECTED_ESTIMATOR = (
     {
         ("bag-of-tokens", "logistic"): ["MaxAbsScaler", "LogisticRegression"],
@@ -233,7 +229,10 @@ EXPECTED_ESTIMATOR = (
     | {(b, "lightGBM"): ["LGBMClassifier"] for b in BASELINES}
     | {(b, "XGBoost"): ["XGBClassifier"] for b in BASELINES}
 )
-EVAL_KWARGS = {"lightGBM": {"eval_X", "eval_y", "eval_metric"}, "XGBoost": {"eval_set"}}
+EVAL_KWARGS = {
+    "lightGBM": {"eval_X", "eval_y", "eval_metric", "callbacks"},
+    "XGBoost": {"eval_set", "verbose"},
+}
 
 
 def dense(features) -> np.ndarray:
@@ -389,6 +388,42 @@ def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
     ).score_label(target_token=target_token)
     assert fit_spy["chosen"] == EXPECTED_ESTIMATOR["bag-of-tokens", estimator_type]
     assert fit_spy["fit_kwargs"] == {}
+
+
+@pytest.mark.parametrize("estimator_type", sorted(EVAL_KWARGS))
+def test_the_boosters_fit_for_real_with_no_tuning_row_scored(
+    processed_copy, target_token, estimator_type, boosters_usable
+):
+    """as `fit_spy` can't show: built to stop early, XGBoost refused to fit with
+    no tuning split (see tests/test_scorer_rep_based.py)"""
+    if not boosters_usable[estimator_type]:
+        pytest.skip(LIBOMP_HINT)
+    relabel(processed_copy, "tuning", **{f"{target_token}_past": True})
+    scores = BagOfTokensScorer(
+        processed_data_home=processed_copy, estimator_type=estimator_type
+    ).score_label(target_token=target_token)
+    valid, _ = held_out(processed_copy, target_token)
+    assert np.isnan(scores[~valid]).all()
+    assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
+
+
+@pytest.mark.parametrize("estimator_type", ESTIMATORS)
+def test_an_outcome_every_held_out_past_holds_is_scored_nan_fitting_nothing(
+    processed_copy, target_token, estimator_type, fit_spy, logged_warnings
+):
+    """as `RepBasedScorer` scores it, where predicting on no rows raised (see
+    tests/test_scorer_rep_based.py)"""
+    relabel(processed_copy, "held_out", **{f"{target_token}_past": True})
+    scores = BagOfTokensScorer(
+        processed_data_home=processed_copy, estimator_type=estimator_type
+    ).score_label(target_token=target_token)
+    valid, _ = held_out(processed_copy, target_token)
+    assert scores.shape == valid.shape and np.isnan(scores).all()
+    assert "chosen" not in fit_spy  # nothing was fit
+    assert (
+        f"Scoring {target_token} nan, fitting nothing: no held-out row's past "
+        "lacks it" in logged_warnings
+    )
 
 
 def test_members_and_their_values_are_taken_alike(processed):
@@ -668,6 +703,40 @@ def test_an_empty_past_takes_no_rows():
     assert past_meds(table, meds).collect().select("id", "time").rows() == [(1, T0)]
 
 
+def test_past_meds_keep_meds_order_which_breaks_ties_at_one_time():
+    """rows at one time are told apart only by their order (the latest of two
+    doses charted together is the later row), so it must be meds' own, not
+    whatever order a join happens to leave"""
+    rng = np.random.default_rng(0)
+    n_subjects, per = 3000, 20
+    subjects = [f"s{i}" for i in range(n_subjects)]
+    table = pl.LazyFrame(
+        {
+            "subject_id": subjects,
+            "times": [[T0, T0 + HOUR]] * n_subjects,
+            "tokens_past": [[7, 8]] * n_subjects,
+        },
+        schema_overrides={
+            "times": pl.List(pl.Datetime("us")),
+            "tokens_past": pl.List(pl.UInt32),
+        },
+    )
+    order = rng.permutation(n_subjects * per)
+    meds = pl.DataFrame(
+        {
+            "subject_id": np.repeat(subjects, per)[order],
+            "time": [T0] * (n_subjects * per),
+            "code": ["X"] * (n_subjects * per),
+            "numeric_value": np.arange(n_subjects * per, dtype=np.float32),
+            "text_value": [None] * (n_subjects * per),
+        },
+        schema_overrides={"time": pl.Datetime("us"), "text_value": pl.String},
+    )
+    for _ in range(5):
+        past = past_meds(table, meds.lazy()).collect()
+        assert past["numeric_value"].to_list() == meds["numeric_value"].to_list()
+
+
 def test_tsfresh_points_are_a_measured_codes_values_and_a_one_for_any_other_row():
     """a measured code's rows without a finite value dropped; any other code's
     rows each a 1, whatever value they hold, under the code fused with the row's
@@ -841,7 +910,7 @@ def meds_marked(request, processed, target_token, tmp_path_factory):
 
 @pytest.mark.parametrize("estimator_type", ESTIMATORS)
 def test_tsfresh_finds_a_code_that_foretells_the_outcome(
-    meds_marked, target_token, estimator_type, boosters_usable
+    meds_marked, target_token, estimator_type, boosters_usable, tiny_split_leaves
 ):
     """by a measured code's value, or an event's count"""
     if not boosters_usable.get(estimator_type, True):
@@ -855,8 +924,7 @@ def test_tsfresh_finds_a_code_that_foretells_the_outcome(
     assert scores.shape == valid.shape
     assert np.isnan(scores[~valid]).all()
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
-    if estimator_type not in NO_AUC_ON_TINY_TRAIN_SPLIT:
-        assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
+    assert roc_auc_score(y_true[valid], scores[valid]) > 0.9
 
 
 def test_tsfresh_save_all_writes_and_summarizes_its_scores(
@@ -968,3 +1036,80 @@ def test_which_codes_are_measured_is_learned_on_the_train_split(processed, tmp_p
     assert [name for name in names if name.startswith(f"{code}__")] == [
         f"{code}__length"
     ]
+
+
+# ------------------------------------------------------- tsfresh feature cache
+
+
+def test_tsfresh_features_saved_to_a_features_home_are_read_back_unextracted(
+    processed, single_token_cfg_path, tmp_path, monkeypatch
+):
+    """a second scorer over the same inputs reads the first's features from
+    `features_home`, every split's alike, without extracting them again"""
+    kwargs = dict(
+        scoring_cfg=single_token_cfg_path,
+        processed_data_home=processed,
+        output_home=tmp_path,
+        estimator_type="logistic",
+        features_home=tmp_path / "features",
+    )
+    first = baseline("tsfresh", **kwargs)
+    assert {p.name for p in (tmp_path / "features").iterdir()} == {
+        "tsfresh.json",
+        *(f"tsfresh-{s}.parquet" for s in SPLITS),
+    }
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("extracted again")
+
+    monkeypatch.setattr("cotorra.baselines.tsfresh_features", refuse)
+    second = baseline("tsfresh", **kwargs)
+    assert second.feature_names == first.feature_names
+    for split in SPLITS:
+        assert second.features[split].dtype == np.float32
+        np.testing.assert_array_equal(second.features[split], first.features[split])
+    np.testing.assert_array_equal(
+        second.score_label(target_token="DSCG//expired"),
+        first.score_label(target_token="DSCG//expired"),
+    )
+
+
+def test_tsfresh_features_from_other_inputs_are_extracted_again(
+    processed, single_token_cfg_path, target_token, tmp_path, monkeypatch
+):
+    """features saved from meds that have since changed aren't read: they're
+    extracted again, from the new meds, and saved over the old"""
+    home = tmp_path / "data"
+    shutil.copytree(processed, home)
+    kwargs = dict(
+        scoring_cfg=single_token_cfg_path,
+        processed_data_home=home,
+        output_home=tmp_path,
+        estimator_type="logistic",
+        features_home=tmp_path / "features",
+    )
+    before = baseline("tsfresh", **kwargs)
+    future = pl.col(f"{target_token}_future")
+    write_meds(home, {split: future for split in SPLITS}, marker="measured")
+
+    calls = []
+    extract = TsfreshScorer.__init__.__globals__["tsfresh_features"]
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return extract(*args, **kwargs)
+
+    monkeypatch.setattr("cotorra.baselines.tsfresh_features", counted)
+    after = baseline("tsfresh", **kwargs)
+    assert calls == [1]
+    assert after.feature_names != before.feature_names
+    assert "LAB-RES//marker__mean" in after.feature_names
+    # and saved over the old, so that a third scorer reads the new ones
+    third = baseline("tsfresh", **kwargs)
+    assert calls == [1]
+    assert third.feature_names == after.feature_names
+
+
+def test_tsfresh_without_a_features_home_saves_nothing(processed, tsfresh_scorer):
+    """the default, as before: nothing written beside the data"""
+    assert not list(processed.glob("tsfresh*"))

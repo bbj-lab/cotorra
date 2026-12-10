@@ -49,7 +49,9 @@ baseline-score   (no model)
       samples trajectories for MC/SCOPE/REACH scores; no `extract` needed.
     - `baseline-score` ([baselines.py](src/cotorra/baselines.py)) fits the same
       estimators with no model: `BagOfTokensScorer` (`counts`/`one-hot` bags of
-      `tokens_past`) or `TsfreshScorer` (`meds.parquet` up to the threshold).
+      `tokens_past`), `TsfreshScorer` (`meds.parquet` up to the threshold), or
+      `LightGBMEHRScorer` (the LightGBM-EHR baseline's per-code statistics of
+      those rows and its 50-trial search, in `ehr_lightgbm.py`).
 
     `--training-home` (rep-based and baseline) fits on another directory's
     train/tuning data and scores this one's `held_out`.
@@ -62,6 +64,8 @@ baseline-score   (no model)
 | [model.py](src/cotorra/model.py)               | `CotorraForCausalLM`, `Head` subclasses | causal LM carrying any combination of secondary heads        |
 | [logger.py](src/cotorra/logger.py)             | `Logger`                                | rich logging + bootstrap-CI eval summaries                   |
 | [util.py](src/cotorra/util.py)                 | —                                       | batching helpers, `bootstrap_ci`                             |
+| [boosters.py](src/cotorra/boosters.py)         | —                                       | the scorers' LightGBM/XGBoost defaults and early stopping    |
+| [ehr_lightgbm.py](src/cotorra/ehr_lightgbm.py) | —                                       | the LightGBM-EHR baseline's features and trial search        |
 | [openmp.py](src/cotorra/openmp.py)             | —                                       | on macOS, re-runs the CLI (and pytest) with torch's libomp   |
 
 ## Commands
@@ -81,7 +85,7 @@ cotorra tune -p <processed-data-home> -o <output-home>
 cotorra extract -p <processed-data-home> -m <model-home> [-t -n -d -l] [--all-times]
 cotorra rep-based-score -p <processed-data-home> -m <model-home> [-e <estimator>]
 cotorra generative-score -p <processed-data-home> -m <model-home>  # needs [gen]
-cotorra baseline-score -p <processed-data-home> -b counts|one-hot|tsfresh
+cotorra baseline-score -p <processed-data-home> -b counts|one-hot|tsfresh|lightgbm-ehr
 cotorra train -t <config.yaml> ...  # replaces the default (-e extract, -s scorers)
 cotorra <command> ... n_epochs=2 '~time_based_rope'  # trailing overrides
 cotorra --version                   # cotorra, deps, python, cuda, gpu

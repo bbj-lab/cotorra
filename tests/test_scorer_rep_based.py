@@ -23,15 +23,6 @@ N_NOISE_DRAWS = 10
 
 ESTIMATORS = [e.value for e in EstimatorType]
 
-# XGBoost's `min_child_weight=5` is a sum-of-hessians threshold -- roughly 20
-# rows per leaf for a balanced logistic objective -- and not a row count like
-# lightGBM's `min_data_in_leaf=5`. The synthetic training split is a few dozen
-# rows, too few for either child of any split to clear it, so no tree ever
-# splits and every row gets the same score. Not a defect in the shipped
-# hyperparameters (the same fit recovers the signal from ~60 rows up), so only
-# the AUC assertion is lifted; the structural ones still apply.
-NO_AUC_ON_TINY_TRAIN_SPLIT = {"XGBoost"}
-
 
 @pytest.fixture(scope="module")
 def scorer_data(processed, fake_model_home, target_token, tmp_path_factory):
@@ -123,7 +114,12 @@ def test_grokked_outcome_tokens_honor_a_narrowed_config(
 
 @pytest.mark.parametrize("estimator_type", ESTIMATORS)
 def test_score_label_recovers_signal_from_predictive_features(
-    scorer_data, fake_model_home, target_token, estimator_type, boosters_usable
+    scorer_data,
+    fake_model_home,
+    target_token,
+    estimator_type,
+    boosters_usable,
+    tiny_split_leaves,
 ):
     if not boosters_usable.get(estimator_type, True):
         pytest.skip(LIBOMP_HINT)
@@ -138,8 +134,7 @@ def test_score_label_recovers_signal_from_predictive_features(
     assert np.isnan(scores[~valid]).all()
     assert np.isfinite(scores[valid]).all()
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
-    if estimator_type not in NO_AUC_ON_TINY_TRAIN_SPLIT:
-        assert roc_auc_score(y_true[valid], scores[valid]) > 0.8
+    assert roc_auc_score(y_true[valid], scores[valid]) > 0.8
 
 
 def test_score_label_is_uninformative_on_noise_features(
@@ -185,7 +180,7 @@ def test_score_covers_every_grokked_token(
 
 
 def test_lightgbm_is_the_default_estimator(
-    scorer_data, fake_model_home, target_token, boosters_usable
+    scorer_data, fake_model_home, target_token, boosters_usable, tiny_split_leaves
 ):
     """the estimator every other test deliberately steps around"""
     if not boosters_usable["lightGBM"]:
@@ -392,7 +387,7 @@ def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
 ):
     """
     where every tuning row's past holds the outcome: an empty eval set, which
-    lightgbm refuses, and which the boosters would only have reported on
+    lightgbm refuses, so the boosters fit every round (see test_boosters.py)
     """
     relabel(scorer_copy, "tuning", **{f"{target_token}_past": True})
     make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
@@ -400,6 +395,48 @@ def test_the_boosters_evaluate_on_nothing_when_no_tuning_row_is_scored(
     )
     assert fit_spy["chosen"] == EXPECTED_ESTIMATOR[estimator_type]
     assert fit_spy["fit_kwargs"] == []
+
+
+@pytest.mark.parametrize("estimator_type", sorted(EVAL_KWARGS))
+def test_the_boosters_fit_for_real_with_no_tuning_row_scored(
+    scorer_copy, fake_model_home, target_token, estimator_type, boosters_usable
+):
+    """
+    as `fit_spy` can't show: built to stop early, XGBoost refused to fit with
+    no tuning split, ending the run
+    """
+    if not boosters_usable[estimator_type]:
+        pytest.skip(LIBOMP_HINT)
+    relabel(scorer_copy, "tuning", **{f"{target_token}_past": True})
+    scores = make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
+        target_token=target_token
+    )
+    held_out = pl.read_parquet(scorer_copy / "held_out_for_inference.parquet")
+    valid = ~held_out[f"{target_token}_past"].to_numpy().astype(bool)
+    assert np.isnan(scores[~valid]).all()
+    assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
+
+
+@pytest.mark.parametrize("estimator_type", sorted(EXPECTED_ESTIMATOR))
+def test_an_outcome_every_held_out_past_holds_is_scored_nan_fitting_nothing(
+    scorer_copy, fake_model_home, target_token, estimator_type, fit_spy, logged_warnings
+):
+    """
+    with no held-out row left to score: predicting on none raised (sklearn's
+    estimators refuse no rows, and XGBoost's probabilities for none have no
+    second column), losing every outcome scored before it
+    """
+    relabel(scorer_copy, "held_out", **{f"{target_token}_past": True})
+    scores = make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
+        target_token=target_token
+    )
+    held_out = pl.read_parquet(scorer_copy / "held_out_for_inference.parquet")
+    assert scores.shape == (held_out.height,) and np.isnan(scores).all()
+    assert "chosen" not in fit_spy  # nothing was fit
+    assert (
+        f"Scoring {target_token} nan, fitting nothing: no held-out row's past "
+        "lacks it" in logged_warnings
+    )
 
 
 def test_a_scorer_without_its_directories_is_refused_by_name(tmp_path):

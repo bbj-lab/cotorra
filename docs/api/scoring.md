@@ -106,7 +106,8 @@ asynchronously in batches and the scores are written to a parquet file.
 >
 > Runs a baseline from the command line, a
 > [`BagOfTokensScorer`](#bagoftokensscorer) for `--baseline counts` (the default)
-> or `one-hot`, or a [`TsfreshScorer`](#tsfreshscorer) for `--baseline tsfresh`,
+> or `one-hot`, a [`TsfreshScorer`](#tsfreshscorer) for `--baseline tsfresh`, or
+> a [`LightGBMEHRScorer`](#lightgbmehrscorer) for `--baseline lightgbm-ehr`,
 > on the processed data directory `-p`, and writes the scores there, or to `-o`
 > if given (see the [CLI reference](cli.md#cotorra-baseline-score) for every
 > option):
@@ -122,7 +123,7 @@ asynchronously in batches and the scores are written to a parquet file.
 train split's rows whose past doesn't already hold an outcome to fit on, the
 held-out rows to score, the estimators (see
 [`BaselineEstimator`](#baselineestimator)) with the tuning split for the boosters
-to evaluate on, transfer through `training_home`, and the scores' output. Each
+to stop early on, transfer through `training_home`, and the scores' output. Each
 baseline builds its own features, and prepares them for logistic regression.
 
 ::: cotorra.baselines.BaselineScorer
@@ -150,13 +151,45 @@ an indicator of its absence, then scales each feature by its largest magnitude.
 
 ::: cotorra.baselines.TsfreshScorer
 
+## `LightGBMEHRScorer`
+
+`LightGBMEHRScorer` is the LightGBM baseline of Steinberg, Ahmed & Wornow,
+_A Simple LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
+Prediction_ (ML4H 2026;
+[KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
+reimplemented from its documented protocol (the original's code carries no
+license, so none of it is copied) on the same past `meds.parquet` rows and codes as
+[`TsfreshScorer`](#tsfreshscorer). [`ehr_events`](#ehr_events) reads them into
+events timed back from the threshold, [`ehr_features`](#ehr_features) summarizes
+each code over the whole past (`summary`) or its earlier and recent parts too
+(`visit_halves`), and [`search`](#search) draws each outcome's representation
+and LightGBM parameters at random, averaging the best five trials. Where the
+original keeps sparse matrices, zero shifted out of the way of LightGBM's
+zero-as-missing, these are dense, missing as a nan, which LightGBM reads alike.
+
+::: cotorra.baselines.LightGBMEHRScorer
+
+::: cotorra.ehr_lightgbm.ehr_events
+
+::: cotorra.ehr_lightgbm.ehr_features
+
+::: cotorra.ehr_lightgbm.search
+
+::: cotorra.ehr_lightgbm.logit_mean
+
+::: cotorra.ehr_lightgbm.predict
+
+::: cotorra.ehr_lightgbm.load_ensemble
+
 ## `Baseline`
 
 `Baseline` enumerates the baselines `cotorra baseline-score --baseline` offers:
 `counts` and `one-hot`, the two featurizations of
-[`BagOfTokensScorer`](#bagoftokensscorer), and `tsfresh`, for
-[`TsfreshScorer`](#tsfreshscorer). Each is also the method its score columns are
-named for, `<TOKEN>_<baseline>_score`.
+[`BagOfTokensScorer`](#bagoftokensscorer), `tsfresh`, for
+[`TsfreshScorer`](#tsfreshscorer), and `lightgbm-ehr`, for
+[`LightGBMEHRScorer`](#lightgbmehrscorer). Each is also the method its score
+columns are named for, `<TOKEN>_<baseline>_score`, but for `lightgbm-ehr`'s,
+`<TOKEN>_lightgbm_ehr_score`.
 
 ::: cotorra.baselines.Baseline
 

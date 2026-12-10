@@ -287,15 +287,20 @@ Each command's `--help`:
 │                                                     tuning splits here  │
 │                                                     (transfer)          │
 │    --baseline          -b      <counts|one-hot|tsf  Features to fit on: │
-│                                resh>                counts or one-hot   │
+│                                resh|lightgbm-ehr>   counts or one-hot   │
 │                                                     indicators of each  │
 │                                                     timeline's tokens   │
 │                                                     before the          │
-│                                                     threshold, or       │
+│                                                     threshold,          │
 │                                                     tsfresh's minimal   │
 │                                                     features of its     │
 │                                                     meds.parquet rows   │
-│                                                     before it           │
+│                                                     before it, or the   │
+│                                                     LightGBM-EHR        │
+│                                                     baseline's per-code │
+│                                                     statistics of them  │
+│                                                     with its 50-trial   │
+│                                                     search              │
 │                                                     [default: counts]   │
 │    --estimator         -e      <lightGBM|logistic|  Estimator to fit on │
 │                                XGBoost>             the features        │
@@ -304,7 +309,17 @@ Each command's `--help`:
 │                                                     extracts features   │
 │                                                     in (0 for none but  │
 │                                                     this one), half the │
-│                                                     CPUs by default     │
+│                                                     CPUs by default;    │
+│                                                     for lightgbm-ehr,   │
+│                                                     LightGBM's threads  │
+│                                                     (all by default)    │
+│    --features-home     -f      <str>                Directory to keep   │
+│                                                     tsfresh's features  │
+│                                                     in: read from it    │
+│                                                     when extracted from │
+│                                                     the same inputs,    │
+│                                                     else extracted and  │
+│                                                     saved there         │
 │    --verbose           -v                           Verbose logging     │
 │    --help              -h                           Show this message   │
 │                                                     and exit.           │

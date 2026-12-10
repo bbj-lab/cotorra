@@ -7,18 +7,20 @@ make baseline predictions on held-out data, to set a model's scores against
 import collections.abc
 import enum
 import fnmatch
+import importlib.metadata
+import json
 import logging
 import pathlib
 import typing
+import urllib.parse
 
-import lightgbm as lgb
 import numpy as np
 import polars as pl
 import scipy.sparse as sp
 import sklearn as skl
 import tqdm
-import xgboost as xgb
 
+from cotorra import boosters, ehr_lightgbm
 from cotorra.configurable import Configurable, load_yaml
 from cotorra.util import labeled_outcomes, unfittable
 
@@ -38,6 +40,7 @@ class Baseline(str, enum.Enum):
     counts = "counts"
     one_hot = "one-hot"
     tsfresh = "tsfresh"
+    lightgbm_ehr = "lightgbm-ehr"
 
 
 def bag_of_tokens(
@@ -84,7 +87,9 @@ def past_meds(table: pl.LazyFrame, meds: pl.LazyFrame) -> pl.LazyFrame:
         cut=pl.col("times").list.head(pl.col("tokens_past").list.len()).list.last(),
     ).with_row_index("id")
     return (
-        meds.join(cuts, on="subject_id")
+        # in meds' order: a join is free to reorder rows run to run, and a
+        # past's order breaks ties between rows at one time (which is latest)
+        meds.join(cuts, on="subject_id", maintain_order="left")
         .filter(pl.col("time") <= pl.col("cut"))
         .drop("subject_id", "cut")
     )
@@ -243,16 +248,12 @@ class BaselineScorer(Configurable):
         raise NotImplementedError
 
     def estimator(self) -> skl.base.BaseEstimator:
-        """an unfitted `estimator_type`, the boosters set as `RepBasedScorer`'s are"""
+        """an unfitted `estimator_type`, the boosters as `RepBasedScorer`'s are"""
         match self.estimator_type:
             case BaselineEstimator.lightgbm:
-                return lgb.LGBMClassifier(
-                    min_data_in_leaf=5, num_leaves=64, n_estimators=250, n_jobs=-1
-                )
+                return boosters.lightgbm()
             case BaselineEstimator.xgboost:
-                return xgb.XGBClassifier(
-                    min_child_weight=5, max_leaves=64, n_estimators=250, n_jobs=-1
-                )
+                return boosters.xgboost()
             case _:
                 return self.logistic()
 
@@ -261,7 +262,8 @@ class BaselineScorer(Configurable):
         the probability of `target_token` in each held-out row's future, by an
         estimator fit on the train split's rows; like them, the rows scored are
         those whose past doesn't already hold it, and the others get a nan, as
-        every row does when the rows to fit hold fewer than two classes
+        every row does, nothing fit, when the rows to fit hold fewer than two
+        classes or there's no row to score
         """
         cols = (~pl.col(f"{target_token}_past"), f"{target_token}_future")
         train_valid, train_label = (
@@ -276,22 +278,25 @@ class BaselineScorer(Configurable):
         if (why := unfittable(train_label[train_valid])) is not None:
             self.logger.warning(f"Scoring {target_token} nan, fitting nothing: {why}")
             return np.full(held_out_valid.shape, np.nan)
+        # an estimator refuses to predict for no rows, as `RepBasedScorer` finds
+        if not held_out_valid.any():
+            self.logger.warning(
+                f"Scoring {target_token} nan, fitting nothing: no held-out row's "
+                "past lacks it"
+            )
+            return np.full(held_out_valid.shape, np.nan)
 
-        # the tuning split for the boosters to evaluate on, as `RepBasedScorer`
-        # hands it to them (lightgbm 4.7 deprecates `eval_set` for `eval_X` and
-        # `eval_y`, which xgboost's `fit` doesn't take), when any of its rows is
-        # scored: lightgbm refuses an empty one, which they would only report on
-        eval_X = self.features["tuning"][tuning_valid]
-        eval_y = tuning_label[tuning_valid]
-        match self.estimator_type:
-            case BaselineEstimator.lightgbm if tuning_valid.any():
-                fit_kwargs = dict(eval_X=eval_X, eval_y=eval_y, eval_metric="auc")
-            case BaselineEstimator.xgboost if tuning_valid.any():
-                fit_kwargs = dict(eval_set=[(eval_X, eval_y)])
-            case _:
-                fit_kwargs = dict()
-
+        # the boosters stop early on the tuning split, as `RepBasedScorer`'s do,
+        # when any of its rows is scored: lightgbm refuses an empty one
         mdl = self.estimator()
+        fit_kwargs = (
+            boosters.fit_kwargs(
+                mdl, self.features["tuning"][tuning_valid], tuning_label[tuning_valid]
+            )
+            if self.estimator_type is not BaselineEstimator.logistic
+            and tuning_valid.any()
+            else dict()
+        )
         mdl.fit(
             X=self.features["train"][train_valid],
             y=train_label[train_valid],
@@ -406,8 +411,15 @@ class TsfreshScorer(BaselineScorer):
     `tsfresh_points`), all missing for a past without the code. With `n_jobs`
     above 0, tsfresh extracts them in processes that, where Python spawns them
     (macOS, and Linux from 3.14), import the calling script again, which so has
-    to keep its work under `if __name__ == "__main__":`
+    to keep its work under `if __name__ == "__main__":`. With a `features_home`,
+    the features are saved there (`tsfresh-<split>.parquet`, then
+    `tsfresh.json`, the manifest of what they were extracted from) and read
+    back by a later scorer over the same inputs rather than extracted again; a
+    manifest that doesn't match the inputs (see `fingerprint`) is ignored and
+    the features extracted and saved over it
     """
+
+    manifest = "tsfresh.json"
 
     def __init__(
         self,
@@ -418,6 +430,7 @@ class TsfreshScorer(BaselineScorer):
         estimator_type: BaselineEstimator
         | typing.Literal["lightGBM", "logistic", "XGBoost"] = "lightGBM",
         n_jobs: int | None = None,
+        features_home: pathlib.Path | str | None = None,
         **kwargs,
     ) -> None:
         super().__init__(
@@ -436,6 +449,93 @@ class TsfreshScorer(BaselineScorer):
                     f"{type(self).__name__} reads the meds.parquet that cocoa's "
                     f"collator writes, and there is none at {meds}"
                 )
+        self.features_home = (
+            pathlib.Path(features_home).expanduser().resolve()
+            if features_home is not None
+            else None
+        )
+        fingerprint = self.fingerprint()
+        if self.features_home is not None and self.load_features(fingerprint):
+            return
+        self.extract(n_jobs)
+        if self.features_home is not None:
+            self.save_features(fingerprint)
+
+    def fingerprint(self) -> dict[str, typing.Any]:
+        """
+        what the features depend on: the cotorra and tsfresh versions, and the
+        size and modification time of each split's inference table and
+        meds.parquet (as `make` judges a file changed; a copy that keeps them,
+        as `cp -p` and `rsync -a` do, keeps the features too)
+        """
+        fingerprint = {
+            "cotorra": importlib.metadata.version("cotorra"),
+            "tsfresh": importlib.metadata.version("tsfresh"),
+        }
+        for s in self.splits:
+            for name in (f"{s}_for_inference.parquet", "meds.parquet"):
+                stat = (self.home(s) / name).stat()
+                fingerprint[f"{s}/{name}"] = [stat.st_size, stat.st_mtime_ns]
+        return fingerprint
+
+    def load_features(self, fingerprint: dict[str, typing.Any]) -> bool:
+        """
+        reads `features` and `feature_names` from `features_home` if they were
+        saved there from inputs with this `fingerprint`, saying whether it did
+        """
+        manifest = self.features_home / self.manifest
+        if not manifest.is_file():
+            return False
+        saved = json.loads(manifest.read_text())
+        if (old := saved.get("fingerprint", {})) != fingerprint:
+            stale = sorted(
+                k for k in fingerprint | old if old.get(k) != fingerprint.get(k)
+            )
+            self.logger.warning(
+                f"tsfresh: the features in {self.features_home} were extracted "
+                f"from other inputs ({', '.join(stale)} "
+                "changed), so they're extracted again"
+            )
+            return False
+        self.feature_names = saved["feature_names"]
+        self.features = {
+            s: pl.read_parquet(self.features_home / f"tsfresh-{s}.parquet")
+            .select(self.feature_names)
+            .to_numpy()
+            .astype(np.float32, copy=False)
+            for s in self.splits
+        }
+        self.logger.info(
+            f"tsfresh: {len(self.feature_names)} features read from "
+            f"{self.features_home}, extracted earlier from the same inputs"
+        )
+        return True
+
+    def save_features(self, fingerprint: dict[str, typing.Any]) -> None:
+        """
+        writes `features` to `features_home`, a parquet file for each split
+        with a column for each feature, then the manifest, last, so that an
+        interrupted save leaves none to be read
+        """
+        self.features_home.mkdir(parents=True, exist_ok=True)
+        (manifest := self.features_home / self.manifest).unlink(missing_ok=True)
+        for s in self.splits:
+            pl.from_numpy(
+                self.features[s], schema=self.feature_names, orient="row"
+            ).write_parquet(self.features_home / f"tsfresh-{s}.parquet")
+        manifest.write_text(
+            json.dumps(
+                {"fingerprint": fingerprint, "feature_names": self.feature_names},
+                indent=1,
+            )
+        )
+        self.logger.info(f"tsfresh: features saved to {self.features_home}")
+
+    def extract(self, n_jobs: int | None = None) -> None:
+        """
+        sets `features` and `feature_names` from each split's past meds rows,
+        with tsfresh extracting in `n_jobs` processes
+        """
         pasts = {
             s: past_meds(
                 self.labels[s], pl.scan_parquet(self.home(s) / "meds.parquet")
@@ -493,6 +593,185 @@ class TsfreshScorer(BaselineScorer):
             skl.preprocessing.MaxAbsScaler(),
             skl.linear_model.LogisticRegression(max_iter=10_000),
         )
+
+
+class LightGBMEHRScorer(BaselineScorer):
+    """
+    the LightGBM baseline of Steinberg, Ahmed and Wornow, "A Simple LightGBM Baseline
+    Beats Most Deep Learning Methods for Structured EHR Prediction" (ML4H 2026; see
+    `ehr_lightgbm`), on each timeline's past meds rows (see `past_meds`) as
+    `TsfreshScorer` reads them: for each outcome, `n_trials` random draws of a
+    representation (`summary`, per-code statistics of the whole past, or `visit_halves`,
+    of its earlier and recent halves too) and LightGBM's parameters, fit on the train
+    split and stopped early on the tuning split's AUROC, the held-out scores averaged on
+    the logit scale over the best `ENSEMBLE_SIZE` trials of the best trial's
+    representation. It always fits LightGBM; `estimator_type` only names the file of
+    scores
+    """
+
+    def __init__(
+        self,
+        scoring_cfg: pathlib.Path | str | None = None,
+        processed_data_home: pathlib.Path | str | None = None,
+        output_home: pathlib.Path | str | None = None,
+        training_home: pathlib.Path | str | None = None,
+        n_trials: int = ehr_lightgbm.N_TRIALS,
+        n_jobs: int = -1,
+        representations: collections.abc.Sequence[str] = tuple(ehr_lightgbm.SEGMENTS),
+        **kwargs,
+    ) -> None:
+        super().__init__(
+            scoring_cfg,
+            processed_data_home,
+            output_home,
+            training_home,
+            BaselineEstimator.lightgbm,
+            name="lightgbm-ehr",
+            method="lightgbm_ehr",
+            **kwargs,
+        )
+        for split in self.splits:
+            if not (meds := self.home(split) / "meds.parquet").is_file():
+                raise FileNotFoundError(
+                    f"{type(self).__name__} reads the meds.parquet that cocoa's "
+                    f"collator writes, and there is none at {meds}"
+                )
+        self.n_trials, self.n_jobs = n_trials, n_jobs
+        self.trials = {}  # each outcome's search, as `ehr_lightgbm.search` records it
+        self.models = {}  # each outcome's ensemble members, best first
+        pasts = {
+            s: past_meds(self.labels[s], pl.scan_parquet(self.home(s) / "meds.parquet"))
+            for s in self.splits
+        }
+        # what codes are measured, which there are, and how a past splits in
+        # two are all learned on the train split
+        measured = set(
+            pasts["train"]
+            .filter(pl.col("numeric_value").is_finite())
+            .select(pl.col("code").unique())
+            .collect()["code"]
+        )
+        events, hours = {}, {}
+        for s in self.splits:
+            events[s], hours[s] = ehr_lightgbm.ehr_events(
+                self.labels[s], pasts[s], measured
+            )
+        kinds = (
+            events["train"].group_by("kind").agg(v=pl.col("value").is_not_null().any())
+        )
+        numeric = sorted(kinds.filter("v")["kind"])
+        occurrence = sorted(kinds.filter(~pl.col("v"))["kind"])
+        self.kinds = dict(numeric=numeric, occurrence=occurrence)
+        self.split_hours = 0.5 * float(np.median(hours["train"]))
+        self.features, self.feature_names = {}, {}
+        for rep in representations:
+            self.features[rep] = {}
+            for s in self.splits:
+                self.features[rep][s], self.feature_names[rep] = (
+                    ehr_lightgbm.ehr_features(
+                        events[s], hours[s], numeric, occurrence, rep, self.split_hours
+                    )
+                )
+        self.logger.info(
+            f"lightgbm-ehr: {len(numeric)} measured and {len(occurrence)} other "
+            f"kinds; pasts split {self.split_hours:.2f}h before the threshold; "
+            + ", ".join(
+                f"{rep} {f['train'].shape[1]} features"
+                for rep, f in self.features.items()
+            )
+        )
+
+    def score_label(self, target_token: str = "DSCG//expired") -> np.ndarray:
+        cols = (~pl.col(f"{target_token}_past"), f"{target_token}_future")
+        valid, labels = {}, {}
+        for s in self.splits:
+            # the held-out split's labels are never read
+            v, *y = (
+                self.labels[s]
+                .select(*cols[: 1 if s == "held_out" else 2])
+                .collect()
+                .to_numpy()
+                .T
+            )
+            valid[s] = v.astype(bool)
+            if y:
+                labels[s] = y[0][valid[s]].astype(np.float64)
+        # as the other baselines do, nothing fit on a train split of one class;
+        # nor on a tuning split of one, as the search picks trials by its AUROC
+        for s in ("train", "tuning"):
+            if (why := unfittable(labels[s])) is not None:
+                self.logger.warning(
+                    f"Scoring {target_token} nan, fitting nothing: {why}"
+                    + (" (on the tuning split)" if s == "tuning" else "")
+                )
+                return np.full(valid["held_out"].shape, np.nan)
+        # nor with no held-out row to score, which would leave the search's
+        # trials fit for nothing
+        if not valid["held_out"].any():
+            self.logger.warning(
+                f"Scoring {target_token} nan, fitting nothing: no held-out row's "
+                "past lacks it"
+            )
+            return np.full(valid["held_out"].shape, np.nan)
+        predictions, self.trials[target_token], self.models[target_token] = (
+            ehr_lightgbm.search(
+                {
+                    rep: {s: f[s][valid[s]] for s in self.splits}
+                    for rep, f in self.features.items()
+                },
+                labels,
+                n_trials=self.n_trials,
+                n_jobs=self.n_jobs,
+                logger=self.logger,
+                feature_names=self.feature_names,
+            )
+        )
+        scores = np.full(valid["held_out"].shape, np.nan)
+        scores[valid["held_out"]] = predictions
+        self.logger.info(
+            f"{target_token}: {self.trials[target_token]['representation']}, "
+            f"trials {self.trials[target_token]['members']}"
+        )
+        return scores
+
+    def save_all(self, verbose: bool = False) -> None:
+        """as `BaselineScorer`'s, and beside the scores each outcome's trials
+        (`<scores>.trials.json`) and ensemble (`save_models`)"""
+        super().save_all(verbose)
+        self.output_home.with_suffix(".trials.json").write_text(
+            json.dumps(self.trials, indent=1)
+        )
+        self.save_models()
+
+    def save_models(self, home: pathlib.Path | str | None = None) -> None:
+        """each scored outcome's ensemble, under `home` (by default
+        `<scores>.models/`) in a directory named by the outcome percent-encoded,
+        so that no two share one (`urllib.parse.quote(token, safe="")`:
+        `DSCG//expired` in `DSCG%2F%2Fexpired/`): its members' LightGBM models,
+        best first (`member_<k>.txt`), and `ensemble.json`, what builds their
+        features from a past: the representation, the kinds of code, and the
+        split of a past into earlier and recent. `ehr_lightgbm.load_ensemble`
+        reads one back"""
+        home = pathlib.Path(home or self.output_home.with_suffix(".models"))
+        for token, members in self.models.items():
+            d = home / urllib.parse.quote(token, safe="")
+            d.mkdir(parents=True, exist_ok=True)
+            for k, b in enumerate(members):
+                b.save_model(d / f"member_{k}.txt")
+            record = self.trials[token]
+            (d / "ensemble.json").write_text(
+                json.dumps(
+                    dict(
+                        target_token=token,
+                        representation=record["representation"],
+                        members=record["members"],
+                        split_hours=self.split_hours,
+                        **self.kinds,
+                        feature_names=self.feature_names[record["representation"]],
+                    ),
+                    indent=1,
+                )
+            )
 
 
 if __name__ == "__main__":

@@ -10,13 +10,14 @@ description:
 > [!EXAMPLE] `cotorra baseline-score`
 >
 > Reads the inference tables in the processed data directory `-p` (and, for
-> `--baseline tsfresh`, its `meds.parquet`) and writes the scores there, or to
+> `--baseline tsfresh` or `lightgbm-ehr`, its `meds.parquet`) and writes the scores there, or to
 > `-o` if given; it needs no model (see the
 > [CLI reference](../../api/cli.md#cotorra-baseline-score) for every option):
 >
 > ```sh
 > cotorra baseline-score -p processed/
 > cotorra baseline-score -p processed/ --baseline tsfresh
+> cotorra baseline-score -p processed/ --baseline lightgbm-ehr
 > ```
 <!-- prettier-ignore-end -->
 
@@ -24,8 +25,8 @@ description:
 trained model, for a model's scores to be set against. It fits an estimator on
 features of each timeline's past alone, over the train split's timelines whose
 past doesn't already hold the outcome (as `rep-based-score` does, scoring NaN an
-outcome those rows give one class), and scores the held-out split's. `--baseline`
-picks the features:
+outcome those rows give one class, or that every held-out row's past already
+holds), and scores the held-out split's. `--baseline` picks the features:
 
 - `counts` or `one-hot`: a bag of the tokens in each timeline's `tokens_past`,
   how many times each token of the vocabulary appears there or whether it does at
@@ -39,6 +40,24 @@ picks the features:
   for every other code (an order, a device, a transfer, a demographic, an
   assessment's text result, fused to its code as cocoa's tokenizer fuses them),
   how many times it comes up. A code a past lacks is missing.
+- `lightgbm-ehr`: the LightGBM baseline of Steinberg, Ahmed & Wornow, _A Simple
+  LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
+  Prediction_ (ML4H 2026;
+  [KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
+  reimplemented from its documented protocol on the same `meds.parquet` rows and
+  codes as `tsfresh`. Each code with a value gets ten statistics (count, mean,
+  standard deviation, minimum, maximum, median, latest value, latest minus first,
+  and hours before the threshold of its first and last rows), every other code
+  three (count, and those two times), after four totals of the past (rows, codes,
+  distinct times, and hours from its first row or token to the threshold). The
+  `summary` representation takes them over the whole past; `visit_halves` also
+  over its earlier and recent parts, split half the train split's median window
+  before the threshold. For each outcome, 50 random draws (seed 0, each
+  representation first) of a representation and LightGBM's parameters are fit on
+  the train split and stopped early (100 rounds, of up to 5,000) on the tuning
+  split's AUROC; the held-out scores average, on the logit scale, the best five
+  trials of the best trial's representation. It always fits LightGBM, so takes no
+  `--estimator`, and `--n-jobs` sets LightGBM's threads.
 
 `--estimator` picks LightGBM (the default) or XGBoost, set as for
 `rep-based-score`, or logistic regression, which scales each feature by its
@@ -59,6 +78,17 @@ cotorra again as it starts, which takes a few seconds, so on a small dataset
 (`TsfreshScorer(n_jobs=...)`), they import the calling script again too, which so
 has to keep its work under `if __name__ == "__main__":`.
 
+Extracting takes hours on a full dataset, so `--features-home <dir>` keeps the
+features: the first run extracts them and saves them to `<dir>`, and a later run
+given the same directory reads them back instead, to fit another `--estimator`
+or score other outcomes. They're read only if extracted from the same inputs:
+the same cotorra and tsfresh versions, and each split's inference table and
+`meds.parquet` (from `--processed-data-home`, or `--training-home` for train and
+tuning) unchanged in size and modification time. Otherwise the run says which
+changed, extracts again, and saves over them. A copy kept with its times
+(`cp -p`, `rsync -a`) still matches. The features are a row per timeline, so
+keep `<dir>` wherever the data may go.
+
 ## Outputs
 
 - `scores-bag-of-tokens-<featurization>-<estimator>.parquet` — held-out scores
@@ -67,3 +97,18 @@ has to keep its work under `if __name__ == "__main__":`.
 - `scores-tsfresh-<estimator>.parquet` — held-out scores from
   `--baseline tsfresh`, with a `<TOKEN>_tsfresh_score` column for each target
   token.
+- `scores-lightgbm-ehr-lightGBM.parquet` — held-out scores from
+  `--baseline lightgbm-ehr`, with a `<TOKEN>_lightgbm_ehr_score` column for each
+  target token, and beside it `scores-lightgbm-ehr-lightGBM.trials.json`, each
+  outcome's trials (representation, parameters, tuning AUROC, rounds) and which
+  were averaged, and `scores-lightgbm-ehr-lightGBM.models/<TOKEN>/` (the token
+  percent-encoded, as Python's `urllib.parse.quote(token, safe="")` gives it, so
+  that no two outcomes share one: `DSCG%2F%2Fexpired/`), the ensemble itself:
+  each member's LightGBM model, best first (`member_<k>.txt`, its features
+  named), and `ensemble.json`, what builds their features (representation, kinds
+  of code, the split of a past). Read one back with `ehr_lightgbm.load_ensemble`,
+  and score with `ehr_lightgbm.predict`.
+- `tsfresh-<split>.parquet` and `tsfresh.json` in `--features-home`, if given —
+  each split's features, a row for each row of its inference table and a column
+  for each feature, and the manifest of their names and what they were extracted
+  from.
