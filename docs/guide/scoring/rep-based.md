@@ -31,8 +31,9 @@ first). It:
    the others get NaN.
 
 An outcome those training rows give one class, or none (it comes to all of them,
-or to none), leaves nothing to learn: every row's score is NaN, with a warning,
-and `--verbose` passes over it.
+or to none), leaves nothing to learn, and one that every held-out row's past
+already holds leaves nothing to score: either way, nothing is fit, every row's
+score is NaN, with a warning, and `--verbose` passes over it.
 
 `--estimator` picks the estimator, LightGBM by default; see
 [`EstimatorType`](../../api/scoring.md#estimatortype) for the others. Of

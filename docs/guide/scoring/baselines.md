@@ -25,8 +25,8 @@ description:
 trained model, for a model's scores to be set against. It fits an estimator on
 features of each timeline's past alone, over the train split's timelines whose
 past doesn't already hold the outcome (as `rep-based-score` does, scoring NaN an
-outcome those rows give one class), and scores the held-out split's. `--baseline`
-picks the features:
+outcome those rows give one class, or that every held-out row's past already
+holds), and scores the held-out split's. `--baseline` picks the features:
 
 - `counts` or `one-hot`: a bag of the tokens in each timeline's `tokens_past`,
   how many times each token of the vocabulary appears there or whether it does at

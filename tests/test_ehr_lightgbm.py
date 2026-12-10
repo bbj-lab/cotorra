@@ -281,6 +281,16 @@ def test_search_takes_names_lightgbm_would_refuse(searched):
     assert models[0].feature_name() == el.lightgbm_names(names["good"])
 
 
+def test_search_predicts_for_an_empty_held_out_split(searched):
+    """lightgbm's `Booster.predict` takes no rows, where its `predict_proba`
+    raises"""
+    _, _, labels, features, _ = searched
+    empty = {rep: f | {"held_out": f["held_out"][:0]} for rep, f in features.items()}
+    predictions, record, models = el.search(empty, labels, n_trials=2, n_jobs=1)
+    assert predictions.shape == (0,)
+    assert len(models) == len(record["members"]) >= 1
+
+
 def test_a_tie_goes_to_the_earliest_trial(monkeypatch, lightgbm_usable):
     """every trial ties (the features are constant), so the first, which tries
     the first representation, picks it"""
@@ -441,6 +451,28 @@ def test_outcomes_alike_but_for_a_slash_keep_their_own_ensembles(
         boosters, meta = el.load_ensemble(tmp_path / name)
         assert meta["target_token"] == token
         assert len(boosters) == len(meta["members"])
+
+
+def test_an_outcome_every_held_out_past_holds_is_scored_nan_fitting_nothing(
+    scorer, target_token, monkeypatch, logged_warnings
+):
+    """as the other baselines score it: with no held-out row left to score, the
+    search's trials would be fit for nothing"""
+    monkeypatch.setitem(
+        scorer.labels,
+        "held_out",
+        scorer.labels["held_out"].with_columns(
+            pl.lit(True).alias(f"{target_token}_past")
+        ),
+    )
+    monkeypatch.setattr(el, "search", lambda *a, **k: pytest.fail("searched"))
+    scores = scorer.score_label(target_token)
+    n = scorer.labels["held_out"].select(pl.len()).collect().item()
+    assert scores.shape == (n,) and np.isnan(scores).all()
+    assert (
+        f"Scoring {target_token} nan, fitting nothing: no held-out row's past "
+        "lacks it" in logged_warnings
+    )
 
 
 @pytest.mark.parametrize("split", ["train", "tuning"])

@@ -140,6 +140,14 @@ class RepBasedScorer(Configurable):
         if (why := unfittable(train_label[train_valid])) is not None:
             self.logger.warning(f"Scoring {target_token} nan, fitting nothing: {why}")
             return np.full(held_out_valid.shape, np.nan)
+        # an estimator refuses to predict for no rows (XGBoost's probabilities
+        # for none have no second column), which ended the run
+        if not held_out_valid.any():
+            self.logger.warning(
+                f"Scoring {target_token} nan, fitting nothing: no held-out row's "
+                "past lacks it"
+            )
+            return np.full(held_out_valid.shape, np.nan)
 
         match str(self.estimator_type).lower():
             case "logistic" | "lr" | "logistic-regression":

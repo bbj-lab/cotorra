@@ -417,6 +417,28 @@ def test_the_boosters_fit_for_real_with_no_tuning_row_scored(
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
 
 
+@pytest.mark.parametrize("estimator_type", sorted(EXPECTED_ESTIMATOR))
+def test_an_outcome_every_held_out_past_holds_is_scored_nan_fitting_nothing(
+    scorer_copy, fake_model_home, target_token, estimator_type, fit_spy, logged_warnings
+):
+    """
+    with no held-out row left to score: predicting on none raised (sklearn's
+    estimators refuse no rows, and XGBoost's probabilities for none have no
+    second column), losing every outcome scored before it
+    """
+    relabel(scorer_copy, "held_out", **{f"{target_token}_past": True})
+    scores = make_scorer(scorer_copy, fake_model_home, estimator_type).score_label(
+        target_token=target_token
+    )
+    held_out = pl.read_parquet(scorer_copy / "held_out_for_inference.parquet")
+    assert scores.shape == (held_out.height,) and np.isnan(scores).all()
+    assert "chosen" not in fit_spy  # nothing was fit
+    assert (
+        f"Scoring {target_token} nan, fitting nothing: no held-out row's past "
+        "lacks it" in logged_warnings
+    )
+
+
 def test_a_scorer_without_its_directories_is_refused_by_name(tmp_path):
     """both default to None, a holdover from when the config named them, and
     leaving one out used to fail inside `pathlib` without saying which"""

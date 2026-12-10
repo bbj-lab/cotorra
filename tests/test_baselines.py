@@ -407,6 +407,25 @@ def test_the_boosters_fit_for_real_with_no_tuning_row_scored(
     assert ((scores[valid] >= 0) & (scores[valid] <= 1)).all()
 
 
+@pytest.mark.parametrize("estimator_type", ESTIMATORS)
+def test_an_outcome_every_held_out_past_holds_is_scored_nan_fitting_nothing(
+    processed_copy, target_token, estimator_type, fit_spy, logged_warnings
+):
+    """as `RepBasedScorer` scores it, where predicting on no rows raised (see
+    tests/test_scorer_rep_based.py)"""
+    relabel(processed_copy, "held_out", **{f"{target_token}_past": True})
+    scores = BagOfTokensScorer(
+        processed_data_home=processed_copy, estimator_type=estimator_type
+    ).score_label(target_token=target_token)
+    valid, _ = held_out(processed_copy, target_token)
+    assert scores.shape == valid.shape and np.isnan(scores).all()
+    assert "chosen" not in fit_spy  # nothing was fit
+    assert (
+        f"Scoring {target_token} nan, fitting nothing: no held-out row's past "
+        "lacks it" in logged_warnings
+    )
+
+
 def test_members_and_their_values_are_taken_alike(processed):
     """where `RepBasedScorer`, handed an `EstimatorType` member, fits lightGBM"""
     scorer = BagOfTokensScorer(

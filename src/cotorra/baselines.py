@@ -262,7 +262,8 @@ class BaselineScorer(Configurable):
         the probability of `target_token` in each held-out row's future, by an
         estimator fit on the train split's rows; like them, the rows scored are
         those whose past doesn't already hold it, and the others get a nan, as
-        every row does when the rows to fit hold fewer than two classes
+        every row does, nothing fit, when the rows to fit hold fewer than two
+        classes or there's no row to score
         """
         cols = (~pl.col(f"{target_token}_past"), f"{target_token}_future")
         train_valid, train_label = (
@@ -276,6 +277,13 @@ class BaselineScorer(Configurable):
         )
         if (why := unfittable(train_label[train_valid])) is not None:
             self.logger.warning(f"Scoring {target_token} nan, fitting nothing: {why}")
+            return np.full(held_out_valid.shape, np.nan)
+        # an estimator refuses to predict for no rows, as `RepBasedScorer` finds
+        if not held_out_valid.any():
+            self.logger.warning(
+                f"Scoring {target_token} nan, fitting nothing: no held-out row's "
+                "past lacks it"
+            )
             return np.full(held_out_valid.shape, np.nan)
 
         # the boosters stop early on the tuning split, as `RepBasedScorer`'s do,
@@ -697,6 +705,14 @@ class LightGBMEHRScorer(BaselineScorer):
                     + (" (on the tuning split)" if s == "tuning" else "")
                 )
                 return np.full(valid["held_out"].shape, np.nan)
+        # nor with no held-out row to score, which would leave the search's
+        # trials fit for nothing
+        if not valid["held_out"].any():
+            self.logger.warning(
+                f"Scoring {target_token} nan, fitting nothing: no held-out row's "
+                "past lacks it"
+            )
+            return np.full(valid["held_out"].shape, np.nan)
         predictions, self.trials[target_token], self.models[target_token] = (
             ehr_lightgbm.search(
                 {
