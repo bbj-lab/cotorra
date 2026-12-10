@@ -10,7 +10,7 @@ import lightgbm as lgb
 import numpy as np
 import polars as pl
 import pytest
-from helpers import base_scoring_cfg, write_cfg
+from helpers import LIBOMP_HINT, base_scoring_cfg, write_cfg
 from sklearn.metrics import roc_auc_score
 
 from cotorra import ehr_lightgbm as el
@@ -22,6 +22,14 @@ T0 = datetime.datetime(2020, 1, 1)
 
 def h(hours: float) -> datetime.datetime:
     return T0 + datetime.timedelta(hours=hours)
+
+
+@pytest.fixture(scope="module")
+def lightgbm_usable(boosters_usable) -> None:
+    """skips a test that fits LightGBM where the fit would segfault, ending the
+    session (see `helpers.LIBOMP_HINT`), as the other boosters' tests do"""
+    if not boosters_usable["lightGBM"]:
+        pytest.skip(LIBOMP_HINT)
 
 
 def toy_events() -> tuple[pl.DataFrame, np.ndarray]:
@@ -189,7 +197,7 @@ def separable(n: int, rng, signal: bool) -> tuple[np.ndarray, np.ndarray]:
 
 
 @pytest.fixture(scope="module")
-def searched():
+def searched(lightgbm_usable):
     """eight trials of a search between a representation that carries the
     outcome and one that doesn't"""
     rng = np.random.default_rng(0)
@@ -251,7 +259,7 @@ def test_search_returns_the_members_models_which_make_its_predictions(searched):
     assert all("model" not in t for t in record["trials"])
 
 
-def test_lightgbm_names_clear_what_lightgbm_refuses_and_stay_distinct():
+def test_lightgbm_names_clear_what_lightgbm_refuses_and_stay_distinct(lightgbm_usable):
     names = ["A//x_(3,_then)", "A//x_(3:_then)", "plain", 'q"{[]}" r']
     clean = el.lightgbm_names(names)
     assert clean == ["A//x_(3__then)", "A//x_(3__then)__2", "plain", "q_______r"]
@@ -272,7 +280,7 @@ def test_search_takes_names_lightgbm_would_refuse(searched):
     assert models[0].feature_name() == el.lightgbm_names(names["good"])
 
 
-def test_a_tie_goes_to_the_earliest_trial(monkeypatch):
+def test_a_tie_goes_to_the_earliest_trial(monkeypatch, lightgbm_usable):
     """every trial ties (the features are constant), so the first, which tries
     the first representation, picks it"""
     rng = np.random.default_rng(1)
@@ -372,7 +380,7 @@ def test_the_scorer_builds_both_representations_for_every_split(scorer):
 
 
 def test_the_scorer_finds_the_marker_and_saves_its_trials(
-    scorer, marked_home, target_token
+    scorer, marked_home, target_token, lightgbm_usable
 ):
     scorer.save_all()
     df = pl.read_parquet(scorer.output_home)
@@ -386,7 +394,9 @@ def test_the_scorer_finds_the_marker_and_saves_its_trials(
     assert scorer.output_home.name == "scores-lightgbm-ehr-lightGBM.parquet"
 
 
-def test_the_saved_ensemble_reloads_and_reproduces_the_scores(scorer, target_token):
+def test_the_saved_ensemble_reloads_and_reproduces_the_scores(
+    scorer, target_token, lightgbm_usable
+):
     scorer.save_all()
     home = scorer.output_home.with_suffix(".models") / target_token.replace("/", "_")
     boosters, meta = el.load_ensemble(home)
