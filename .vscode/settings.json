@@ -15,6 +15,11 @@
   "editor.guides.bracketPairs": true,
   "files.trimTrailingWhitespace": true,
   "files.insertFinalNewline": true,
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/.git/subtree-cache/**": true,
+    "**/.venv/**": true
+  },
   "git.autofetch": true,
   "[html]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode"
