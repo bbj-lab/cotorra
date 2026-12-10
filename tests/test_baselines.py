@@ -667,6 +667,40 @@ def test_an_empty_past_takes_no_rows():
     assert past_meds(table, meds).collect().select("id", "time").rows() == [(1, T0)]
 
 
+def test_past_meds_keep_meds_order_which_breaks_ties_at_one_time():
+    """rows at one time are told apart only by their order (the latest of two
+    doses charted together is the later row), so it must be meds' own, not
+    whatever order a join happens to leave"""
+    rng = np.random.default_rng(0)
+    n_subjects, per = 3000, 20
+    subjects = [f"s{i}" for i in range(n_subjects)]
+    table = pl.LazyFrame(
+        {
+            "subject_id": subjects,
+            "times": [[T0, T0 + HOUR]] * n_subjects,
+            "tokens_past": [[7, 8]] * n_subjects,
+        },
+        schema_overrides={
+            "times": pl.List(pl.Datetime("us")),
+            "tokens_past": pl.List(pl.UInt32),
+        },
+    )
+    order = rng.permutation(n_subjects * per)
+    meds = pl.DataFrame(
+        {
+            "subject_id": np.repeat(subjects, per)[order],
+            "time": [T0] * (n_subjects * per),
+            "code": ["X"] * (n_subjects * per),
+            "numeric_value": np.arange(n_subjects * per, dtype=np.float32),
+            "text_value": [None] * (n_subjects * per),
+        },
+        schema_overrides={"time": pl.Datetime("us"), "text_value": pl.String},
+    )
+    for _ in range(5):
+        past = past_meds(table, meds.lazy()).collect()
+        assert past["numeric_value"].to_list() == meds["numeric_value"].to_list()
+
+
 def test_tsfresh_points_are_a_measured_codes_values_and_a_one_for_any_other_row():
     """a measured code's rows without a finite value dropped; any other code's
     rows each a 1, whatever value they hold, under the code fused with the row's

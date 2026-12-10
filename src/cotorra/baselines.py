@@ -86,7 +86,9 @@ def past_meds(table: pl.LazyFrame, meds: pl.LazyFrame) -> pl.LazyFrame:
         cut=pl.col("times").list.head(pl.col("tokens_past").list.len()).list.last(),
     ).with_row_index("id")
     return (
-        meds.join(cuts, on="subject_id")
+        # in meds' order: a join is free to reorder rows run to run, and a
+        # past's order breaks ties between rows at one time (which is latest)
+        meds.join(cuts, on="subject_id", maintain_order="left")
         .filter(pl.col("time") <= pl.col("cut"))
         .drop("subject_id", "cut")
     )
