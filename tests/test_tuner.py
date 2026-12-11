@@ -162,6 +162,19 @@ def tuner_with(processed, tmp_path, tuning_args: dict, **kwargs) -> Tuner:
     )
 
 
+def recorded_studies(monkeypatch) -> list[optuna.Study]:
+    """the studies hf's search creates from here on, as it creates them"""
+    studies = []
+    create_study = optuna.create_study
+
+    def recorded(**kwargs):
+        studies.append(create_study(**kwargs))
+        return studies[-1]
+
+    monkeypatch.setattr(optuna, "create_study", recorded)
+    return studies
+
+
 def searched_with(tuner, monkeypatch) -> dict:
     """the keywords `Tuner.train` hands hf's search, which stops there"""
     searched = {}
@@ -458,14 +471,7 @@ def test_a_real_search_samples_and_prunes_with_the_configured_optuna_objects(
     range, which no other sampler would draw, is what the final model trains
     with
     """
-    studies = []
-    create_study = optuna.create_study
-
-    def recorded(**kwargs):
-        studies.append(create_study(**kwargs))
-        return studies[-1]
-
-    monkeypatch.setattr(optuna, "create_study", recorded)
+    studies = recorded_studies(monkeypatch)
     tuning_args = {
         "direction": "minimize",
         "backend": "optuna",
@@ -486,6 +492,53 @@ def test_a_real_search_samples_and_prunes_with_the_configured_optuna_objects(
     assert [trial.params for trial in study.trials] == [{"weight_decay": 0.0625}]
     assert tuner.trainer.args.weight_decay == 0.0625
     assert (tmp_path / "out" / "mdl-test-run" / "config.json").is_file()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "schedule, steps",
+    [
+        # two epochs, each evaluated at its end; without `eval_steps`, hf leaves
+        # `state.eval_steps` at its default of 500, so both, a few steps in,
+        # were reported as 0, and optuna kept the first alone
+        (
+            [
+                "training_args.eval_strategy=epoch",
+                "~training_args.eval_steps",
+                "training_args.num_train_epochs=2",
+                "~training_args.max_steps",
+                "training_args.per_device_train_batch_size=64",
+            ],
+            [1, 2],
+        ),
+        # five steps, evaluated every two and at the end, off that grid, where
+        # the global step over `eval_steps` gave 2 again, and optuna dropped it
+        (
+            [
+                "training_args.eval_strategy=steps",
+                "training_args.eval_steps=2",
+                "training_args.max_steps=5",
+            ],
+            [1, 2, 3],
+        ),
+    ],
+    ids=["epoch", "steps"],
+)
+def test_a_real_trial_reports_its_evaluations_to_optuna_by_number(
+    schedule, steps, processed, tmp_path, monkeypatch
+):
+    """the steps at which optuna's pruner compares trials"""
+    studies = recorded_studies(monkeypatch)
+    tuning_args = {
+        "direction": "minimize",
+        "backend": "optuna",
+        "n_trials": 1,
+        "hp_space": {"weight_decay": {"type": "categorical", "choices": [0.0]}},
+    }
+    tuner_with(processed, tmp_path, tuning_args, overrides=schedule).train()
+    [study] = studies
+    [trial] = study.trials
+    assert sorted(trial.intermediate_values) == steps
 
 
 @pytest.mark.parametrize("how", ["absent", "empty"])

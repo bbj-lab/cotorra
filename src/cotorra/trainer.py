@@ -103,6 +103,9 @@ class TrainerWithCustomLoss(t_Trainer):
         self.term_sums, self.term_weights = dict(), dict()
         for mode in ("train", "eval"):
             self.reset_terms(mode)
+        # the trial a hyperparameter search last had an evaluation reported to,
+        # and how many it has had (`_report_to_hp_search`)
+        self.reported_trial, self.reported_evals = None, 0
 
     def reset_terms(self, mode: str) -> None:
         self.term_sums[mode] = collections.defaultdict(float)
@@ -376,12 +379,19 @@ class TrainerWithCustomLoss(t_Trainer):
         self, trial: typing.Any, step: int, metrics: dict[str, float]
     ) -> None:
         # Optuna's pruner compares trials at equal reported steps. Report the
-        # eval number (1, 2, ... = 10%, 20%, ... of this run) instead of the
-        # global step, so runs with different epochs are compared at equal
-        # fractions of their own schedule, not at equal step counts.
-        every = getattr(self.state, "eval_steps", None)
-        if every:
-            step = step // every
+        # eval number (1, 2, ... = 10%, 20%, ... of a run evaluated every
+        # `eval_steps: 0.1`, or its epochs under `eval_strategy: epoch`) instead
+        # of the global step, so runs with different epochs are compared at
+        # equal fractions of their own schedule, not at equal step counts.
+        # Counted, as the global step over `state.eval_steps` repeated itself
+        # at hf's closing evaluation, off that grid, and under `eval_strategy:
+        # epoch` divided by hf's default of 500
+        if trial is not None:
+            if trial is not self.reported_trial:
+                self.reported_trial, self.reported_evals = trial, 0
+            if step > 0:  # an evaluation before training (`eval_on_start`) is 0
+                self.reported_evals += 1
+            step = self.reported_evals
         super()._report_to_hp_search(trial, step, metrics)
 
 

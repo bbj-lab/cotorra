@@ -188,10 +188,11 @@ that specifies:
     - **pruner** _(optional)_: The pruner that stops unpromising trials early, in
       place of Optuna's default, `MedianPruner`, named by a class of
       [`optuna.pruners`](https://optuna.readthedocs.io/en/stable/reference/pruners.html)
-      as `sampler` is. With `eval_strategy: steps`, as shipped, a trial reports
-      its eval loss at each evaluation, as step 1, 2, and so on, so a pruner's
-      steps (`n_warmup_steps`, `min_resource`) count evaluations. Trials aren't
-      pruned across processes (see [Across GPUs](#across-gpus)).
+      as `sampler` is. A trial reports its eval loss at each evaluation, as step
+      1, 2, and so on, so a pruner's steps (`n_warmup_steps`, `min_resource`)
+      count evaluations: tenths of training under the shipped `eval_steps: 0.1`,
+      or epochs under `eval_strategy: epoch`. Trials aren't pruned across
+      processes (see [Across GPUs](#across-gpus)).
     - **prune_warmup_evals** _(optional)_: Stands for
       `pruner: {type: MedianPruner, n_warmup_steps: <n>}`, Optuna's default
       pruner, which then never prunes a trial before its `n`th evaluation. It
