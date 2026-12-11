@@ -14,11 +14,12 @@ import torch as t
 from helpers import TINY_MODEL_ARGS, base_training_cfg, default_cfg, write_cfg
 from omegaconf import OmegaConf
 from transformers import AutoModelForCausalLM, TrainingArguments
+from transformers.trainer_utils import BestRun
 
 import cotorra.trainer
 from cotorra.loader import Loader
 from cotorra.model import HEADS
-from cotorra.trainer import TokenBudgetBatches, Trainer, row_lengths
+from cotorra.trainer import SearchEnded, TokenBudgetBatches, Trainer, row_lengths
 from cotorra.tuner import Tuner
 
 
@@ -642,22 +643,74 @@ def test_a_custom_loss_can_score_a_batch_without_labels(built_trainer, monkeypat
     trainer.reset_terms("eval")
 
 
-@pytest.mark.parametrize("every, reported", [(5, 4), (None, 20), (0, 20)])
-def test_a_trial_reports_its_evaluation_number_rather_than_its_step(
-    built_trainer, monkeypatch, every, reported
-):
-    """so that optuna's pruner compares trials at equal fractions of their own
-    schedules, however many steps each takes; with no evaluation steps to count
-    by, the step as it is"""
+def reports_to_hp_search(hf, monkeypatch, reports) -> list[tuple[object, int]]:
+    """the trials and steps hf's own `_report_to_hp_search` is handed for
+    `reports`, the `(trial, global step)` of each evaluation, by the shared
+    trainer `hf`, whose count is restored after"""
     seen = []
     monkeypatch.setattr(
         "transformers.Trainer._report_to_hp_search",
-        lambda self, trial, step, metrics: seen.append(step),
+        lambda self, trial, step, metrics: seen.append((trial, step)),
     )
+    monkeypatch.setattr(hf, "reported_trial", None, raising=False)
+    monkeypatch.setattr(hf, "reported_evals", 0, raising=False)
+    for trial, step in reports:
+        hf._report_to_hp_search(trial, step, {"eval_loss": 1.0})
+    return seen
+
+
+def test_a_trial_reports_each_evaluation_by_its_number(built_trainer, monkeypatch):
+    """
+    1, 2, 3 for a trial's evaluations, wherever its steps put them, and from 1
+    again for the next trial's, so optuna's pruner compares trials at equal
+    fractions of their own schedules, however many steps each takes. Divided by
+    `state.eval_steps`, the global step repeated itself at hf's closing
+    evaluation, off that grid (step 25 here), and under `eval_strategy: epoch`,
+    where hf leaves `state.eval_steps` at its default of 500, made each epoch
+    of a short run 0
+    """
     hf = built_trainer.trainer
-    monkeypatch.setattr(hf.state, "eval_steps", every)
-    hf._report_to_hp_search(None, 20, {"eval_loss": 1.0})
-    assert seen == [reported]
+    monkeypatch.setattr(hf.state, "eval_steps", 10)
+    first, second = object(), object()
+    reports = [(first, 10), (first, 20), (first, 25), (second, 30), (second, 60)]
+    assert reports_to_hp_search(hf, monkeypatch, reports) == [
+        (first, 1),
+        (first, 2),
+        (first, 3),
+        (second, 1),
+        (second, 2),
+    ]
+
+
+def test_an_evaluation_before_training_is_reported_as_number_0(
+    built_trainer, monkeypatch
+):
+    """as `eval_on_start` makes, at step 0, which the global step divided by
+    `state.eval_steps` made 0 too; those after it are 1, 2, ..."""
+    trial = object()
+    reports = [(trial, 0), (trial, 10), (trial, 20)]
+    seen = reports_to_hp_search(built_trainer.trainer, monkeypatch, reports)
+    assert [step for _, step in seen] == [0, 1, 2]
+
+
+def test_training_outside_a_search_reports_its_step_uncounted(
+    built_trainer, monkeypatch
+):
+    """with no trial, hf reports nothing anyway"""
+    hf = built_trainer.trainer
+    assert reports_to_hp_search(hf, monkeypatch, [(None, 20)]) == [(None, 20)]
+    assert hf.reported_evals == 0
+
+
+def test_a_search_ended_in_place_of_a_trial_is_raised_rather_than_trained(
+    built_trainer,
+):
+    """as a process other than the first is handed the best trial, in a
+    `SearchEnded`, where hf's loop over `n_trials` awaits another trial"""
+    ended = SearchEnded(BestRun(run_id="0", objective=1.0, hyperparameters={}))
+    with pytest.raises(SearchEnded) as raised:
+        built_trainer.trainer.train(resume_from_checkpoint=None, trial=ended)
+    assert raised.value is ended
 
 
 def trainer_with(cfg: dict, processed, tmp_path, **kwargs) -> Trainer:

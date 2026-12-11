@@ -129,6 +129,14 @@ tuning_args:
   direction: minimize
   backend: optuna
   n_trials: !!int 10
+  # uncomment either to replace optuna's default, the TPE sampler or the median pruner: `type`
+  # names a class of optuna.samplers or optuna.pruners, and the block's other keys its arguments
+  # sampler:
+  #   type: TPESampler
+  #   seed: !!int 42 # seeds its random draws
+  # pruner:
+  #   type: HyperbandPruner
+  #   min_resource: !!int 2 # in evaluations, as a pruner counts a trial's steps
   hp_space: # `training_args` fields to search, each sampled by optuna's `trial.suggest_<type>`
     learning_rate:
       type: float

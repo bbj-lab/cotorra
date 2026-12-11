@@ -85,6 +85,22 @@ def row_lengths(dataset: ds.Dataset) -> list[int]:
     )
 
 
+class SearchEnded(Exception):
+    """
+    the best trial of a hyperparameter search across processes (`torchrun`),
+    which hf runs in the first, as that process hands it to the others once its
+    study ends: those that have trained `n_trials` trials take it in
+    `Tuner.train`, but a study can end sooner (a `GridSampler`'s grid tried, a
+    `timeout`), with the others still in hf's loop over `n_trials`, awaiting
+    another trial; it arrives there in its place, and
+    `TrainerWithCustomLoss.train` raises it, taking them out of the loop
+    """
+
+    def __init__(self, best_trial: typing.Any = None) -> None:
+        super().__init__(best_trial)
+        self.best_trial = best_trial
+
+
 class TrainerWithCustomLoss(t_Trainer):
     def __init__(
         self,
@@ -103,6 +119,9 @@ class TrainerWithCustomLoss(t_Trainer):
         self.term_sums, self.term_weights = dict(), dict()
         for mode in ("train", "eval"):
             self.reset_terms(mode)
+        # the trial a hyperparameter search last had an evaluation reported to,
+        # and how many it has had (`_report_to_hp_search`)
+        self.reported_trial, self.reported_evals = None, 0
 
     def reset_terms(self, mode: str) -> None:
         self.term_sums[mode] = collections.defaultdict(float)
@@ -327,6 +346,10 @@ class TrainerWithCustomLoss(t_Trainer):
         return dataloader
 
     def train(self, *args, **kwargs) -> TrainOutput:
+        # a `SearchEnded` sent in place of a trial, which hf's search passes by
+        # keyword, ends the search here
+        if isinstance(ended := kwargs.get("trial"), SearchEnded):
+            raise ended
         # a search's trials share this trainer, so one trial's last steps would
         # otherwise open the next one's first log
         self.reset_terms("train")
@@ -376,12 +399,19 @@ class TrainerWithCustomLoss(t_Trainer):
         self, trial: typing.Any, step: int, metrics: dict[str, float]
     ) -> None:
         # Optuna's pruner compares trials at equal reported steps. Report the
-        # eval number (1, 2, ... = 10%, 20%, ... of this run) instead of the
-        # global step, so runs with different epochs are compared at equal
-        # fractions of their own schedule, not at equal step counts.
-        every = getattr(self.state, "eval_steps", None)
-        if every:
-            step = step // every
+        # eval number (1, 2, ... = 10%, 20%, ... of a run evaluated every
+        # `eval_steps: 0.1`, or its epochs under `eval_strategy: epoch`) instead
+        # of the global step, so runs with different epochs are compared at
+        # equal fractions of their own schedule, not at equal step counts.
+        # Counted, as the global step over `state.eval_steps` repeated itself
+        # at hf's closing evaluation, off that grid, and under `eval_strategy:
+        # epoch` divided by hf's default of 500
+        if trial is not None:
+            if trial is not self.reported_trial:
+                self.reported_trial, self.reported_evals = trial, 0
+            if step > 0:  # an evaluation before training (`eval_on_start`) is 0
+                self.reported_evals += 1
+            step = self.reported_evals
         super()._report_to_hp_search(trial, step, metrics)
 
 

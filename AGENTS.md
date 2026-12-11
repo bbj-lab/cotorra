@@ -407,7 +407,10 @@ git tag -s vYY.M.patch -m "message" && git push origin vYY.M.patch
   its datasets in `TrainingArguments.main_process_first`, the `Loader` writes its
   split caches whole (`sink_whole`), and only `args.should_save` saves.
   `Tuner.train` broadcasts the best trial, which hf returns only to the first
-  process, and turns pruning off, since hf prunes in the first process alone and
+  process, in a `SearchEnded`: should the first's study end before `n_trials` (a
+  `GridSampler`'s grid tried, a `timeout`), it reaches the others still in hf's
+  loop over `n_trials`, where `TrainerWithCustomLoss.train` raises it to let them
+  out. It also turns pruning off, since hf prunes in the first process alone and
   the others hang. On macOS, `torchrun`'s processes each train alone on MPS; for
   a real gloo process group, pass `training_args.use_cpu=true`, with
   `--master_addr 127.0.0.1 --master_port <port>` and `GLOO_SOCKET_IFNAME=lo0`.

@@ -2,14 +2,19 @@
 
 """tests for cotorra.tuner.Tuner"""
 
+import re
+
 import optuna
 import pytest
 import torch as t
+import transformers
 from helpers import base_training_cfg, default_cfg, write_cfg
 from omegaconf import OmegaConf
 from transformers import TrainingArguments
 from transformers.trainer_utils import BestRun
+from transformers.training_args import ParallelMode
 
+from cotorra.trainer import SearchEnded
 from cotorra.tuner import DEFAULT_HP_SPACE, Tuner, _PruneTrialCheckpoints
 
 
@@ -160,6 +165,19 @@ def tuner_with(processed, tmp_path, tuning_args: dict, **kwargs) -> Tuner:
     )
 
 
+def recorded_studies(monkeypatch) -> list[optuna.Study]:
+    """the studies hf's search creates from here on, as it creates them"""
+    studies = []
+    create_study = optuna.create_study
+
+    def recorded(**kwargs):
+        studies.append(create_study(**kwargs))
+        return studies[-1]
+
+    monkeypatch.setattr(optuna, "create_study", recorded)
+    return studies
+
+
 def searched_with(tuner, monkeypatch) -> dict:
     """the keywords `Tuner.train` hands hf's search, which stops there"""
     searched = {}
@@ -212,19 +230,22 @@ def test_prune_warmup_evals_hands_the_search_a_median_pruner_that_waits(
     assert "pruner" not in searched_with(tuner, monkeypatch)
 
 
-@pytest.mark.parametrize("warmup", [None, 3], ids=["default", "prune_warmup_evals"])
+@pytest.mark.parametrize(
+    "pruning",
+    [{}, {"prune_warmup_evals": 3}, {"pruner": {"type": "HyperbandPruner"}}],
+    ids=["default", "prune_warmup_evals", "pruner"],
+)
 def test_trials_are_not_pruned_across_processes(
-    warmup, processed, tmp_path, monkeypatch, logged_warnings
+    pruning, processed, tmp_path, monkeypatch, logged_warnings
 ):
     """
     under `torchrun`, hf stops a pruned trial in the first process alone, which
     goes on to the next trial while the others train on, and the search hung
-    at its first pruned trial (the shipped 10 trials can prune from the 6th)
+    at its first pruned trial (the shipped 10 trials can prune from the 6th),
+    whichever pruner the config asks for
     """
     tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 2}
-    if warmup is not None:
-        tuning_args["prune_warmup_evals"] = warmup
-    tuner = tuner_with(processed, tmp_path, tuning_args)
+    tuner = tuner_with(processed, tmp_path, tuning_args | pruning)
     monkeypatch.setattr(TrainingArguments, "world_size", property(lambda _: 2))
     searched = searched_with(tuner, monkeypatch)
     assert isinstance(searched["pruner"], optuna.pruners.NopPruner)
@@ -232,6 +253,295 @@ def test_trials_are_not_pruned_across_processes(
         "Trials aren't pruned across processes: hf can stop a trial in the first "
         "process alone"
     ]
+
+
+def test_a_config_asking_for_no_pruning_goes_unwarned_across_processes(
+    processed, tmp_path, monkeypatch, logged_warnings
+):
+    tuning_args = {
+        "direction": "minimize",
+        "backend": "optuna",
+        "n_trials": 2,
+        "pruner": {"type": "NopPruner"},
+    }
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    monkeypatch.setattr(TrainingArguments, "world_size", property(lambda _: 2))
+    searched = searched_with(tuner, monkeypatch)
+    assert isinstance(searched["pruner"], optuna.pruners.NopPruner)
+    assert logged_warnings == []
+
+
+# ------------------------------------------------- the sampler and the pruner
+
+
+def test_sampler_and_pruner_blocks_hand_the_search_the_optuna_objects_they_name(
+    processed, tmp_path, monkeypatch
+):
+    """
+    each `type` a class of `optuna.samplers` or `optuna.pruners`, built with
+    the block's other keys, which hf hands to `optuna.create_study`; the config,
+    which the tuning yaml saves beside the model, keeps the blocks as written
+    """
+    blocks = {
+        "sampler": {"type": "TPESampler", "n_startup_trials": 3, "seed": 7},
+        "pruner": {"type": "HyperbandPruner", "min_resource": 2, "reduction_factor": 2},
+    }
+    tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 2}
+    tuner = tuner_with(processed, tmp_path, tuning_args | blocks)
+    searched = searched_with(tuner, monkeypatch)
+    sampler, pruner = searched["sampler"], searched["pruner"]
+    assert type(sampler) is optuna.samplers.TPESampler
+    assert sampler._n_startup_trials == 3
+    # seeded, it draws what another sampler given that seed does
+    twin = optuna.samplers.TPESampler(n_startup_trials=3, seed=7)
+    drawn = [
+        optuna.create_study(sampler=s).ask().suggest_float("x", 0.0, 1.0)
+        for s in (sampler, twin)
+    ]
+    assert drawn[0] == drawn[1]
+    assert type(pruner) is optuna.pruners.HyperbandPruner
+    assert (pruner._min_resource, pruner._reduction_factor) == (2, 2)
+    assert OmegaConf.to_container(tuner.cfg.tuning_args) == tuning_args | blocks
+
+
+def test_command_line_overrides_set_the_sampler_and_pruner(
+    processed, tmp_path, monkeypatch
+):
+    """as `cotorra tune ... tuning_args.sampler.type=RandomSampler` does, a key
+    at a time or a block at once"""
+    tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 2}
+    overrides = [
+        "tuning_args.sampler.type=RandomSampler",
+        "tuning_args.sampler.seed=3",
+        "tuning_args.pruner={type: PatientPruner, patience: 2, "
+        "wrapped_pruner: {type: MedianPruner}}",
+    ]
+    tuner = tuner_with(processed, tmp_path, tuning_args, overrides=overrides)
+    searched = searched_with(tuner, monkeypatch)
+    assert type(searched["sampler"]) is optuna.samplers.RandomSampler
+    assert type(searched["pruner"]) is optuna.pruners.PatientPruner
+    assert type(searched["pruner"]._wrapped_pruner) is optuna.pruners.MedianPruner
+
+
+@pytest.mark.parametrize("how", ["absent", "empty"])
+def test_without_sampler_or_pruner_blocks_optuna_builds_its_own(
+    how, processed, tmp_path, monkeypatch
+):
+    """the search is handed neither, as before the blocks could be set, so
+    `optuna.create_study` builds its default sampler and pruner -- whether the
+    keys are left out or left empty"""
+    tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 1}
+    if how == "empty":
+        tuning_args |= {"sampler": None, "pruner": None}
+    searched = searched_with(tuner_with(processed, tmp_path, tuning_args), monkeypatch)
+    assert "sampler" not in searched and "pruner" not in searched
+
+
+def test_a_block_holding_a_block_with_a_type_builds_that_one_first():
+    """as `PatientPruner` wraps another pruner; a block with no `type`, as
+    `GridSampler`'s `search_space`, goes to the class as it is"""
+    pruner = Tuner.optuna_object(
+        "pruner",
+        {
+            "type": "PatientPruner",
+            "patience": 2,
+            "wrapped_pruner": {"type": "MedianPruner", "n_warmup_steps": 1},
+        },
+    )
+    assert type(pruner) is optuna.pruners.PatientPruner
+    assert pruner._patience == 2
+    assert type(pruner._wrapped_pruner) is optuna.pruners.MedianPruner
+    assert pruner._wrapped_pruner._n_warmup_steps == 1
+    sampler = Tuner.optuna_object(
+        "sampler",
+        {"type": "GridSampler", "search_space": {"learning_rate": [1e-4, 2e-4]}},
+    )
+    study = optuna.create_study(sampler=sampler)
+    for _ in range(3):
+        assert study.ask().suggest_float("learning_rate", 1e-4, 5e-4) in (1e-4, 2e-4)
+
+
+@pytest.mark.parametrize(
+    "kind, block, refusal",
+    [
+        ("sampler", "RandomSampler", "tuning_args.sampler needs a `type`"),
+        ("sampler", {"seed": 7}, "tuning_args.sampler needs a `type`"),
+        (
+            "sampler",
+            {"type": "RandomSamplr"},
+            "tuning_args.sampler's type 'RandomSamplr' isn't one of optuna's samplers",
+        ),
+        (
+            "sampler",
+            {"type": "MedianPruner"},
+            "tuning_args.sampler's type 'MedianPruner' isn't one of optuna's samplers",
+        ),
+        (
+            "pruner",
+            {"type": "BasePruner"},
+            "tuning_args.pruner's type 'BasePruner' isn't one of optuna's pruners",
+        ),
+        (
+            "pruner",
+            {"type": "PatientPruner", "patience": 1, "wrapped_pruner": {"type": "Med"}},
+            "tuning_args.pruner.wrapped_pruner's type 'Med' isn't one of optuna's",
+        ),
+    ],
+    ids=["a-bare-name", "no-type", "a-typo", "a-pruner", "abstract", "within"],
+)
+def test_a_block_naming_no_optuna_sampler_or_pruner_is_refused(kind, block, refusal):
+    with pytest.raises(ValueError, match=re.escape(refusal)):
+        Tuner.optuna_object(kind, block)
+
+
+@pytest.mark.parametrize(
+    "kind, some",
+    [
+        ("sampler", {"GridSampler", "NSGAIISampler", "RandomSampler", "TPESampler"}),
+        ("pruner", {"HyperbandPruner", "MedianPruner", "NopPruner", "PatientPruner"}),
+    ],
+)
+def test_a_refused_type_is_told_the_ones_optuna_has(kind, some):
+    """in order, which isn't the order optuna's samplers are imported in, and
+    without the base classes, which can't be built"""
+    with pytest.raises(ValueError) as refused:
+        Tuner.optuna_object(kind, {"type": "Nothing"})
+    named = str(refused.value).rpartition(": ")[2].split(", ")
+    assert some <= set(named) and named == sorted(named)
+    assert not {"BaseSampler", "BasePruner"} & set(named)
+
+
+def test_a_class_of_optunas_samplers_that_isnt_a_sampler_is_refused(monkeypatch):
+    """as optuna 3's `optuna.samplers.IntersectionSearchSpace` would be, which
+    optuna would otherwise fail on once the search began"""
+    monkeypatch.setattr(
+        optuna.samplers, "SearchSpace", type("SearchSpace", (), {}), raising=False
+    )
+    with pytest.raises(ValueError, match="'SearchSpace' isn't one of optuna's"):
+        Tuner.optuna_object("sampler", {"type": "SearchSpace"})
+
+
+def unsearched(**_):
+    """stands in for hf's search where `Tuner.train` must fail first"""
+    pytest.fail("the search began")
+
+
+@pytest.mark.parametrize(
+    "blocks, error, match",
+    [
+        ({"sampler": {"type": "TPESamplr"}}, ValueError, "TPESamplr"),
+        (
+            {"pruner": {"type": "HyperbandPruner", "n_warmup_steps": 2}},
+            TypeError,
+            "n_warmup_steps",
+        ),
+    ],
+    ids=["an-unknown-type", "an-argument-it-lacks"],
+)
+def test_a_block_optuna_cant_build_fails_before_the_search(
+    blocks, error, match, processed, tmp_path, monkeypatch
+):
+    tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 2}
+    tuner = tuner_with(processed, tmp_path, tuning_args | blocks)
+    monkeypatch.setattr(tuner.trainer, "hyperparameter_search", unsearched)
+    with pytest.raises(error, match=match):
+        tuner.train()
+
+
+def test_prune_warmup_evals_is_refused_beside_a_pruner_block(
+    processed, tmp_path, monkeypatch
+):
+    """it stands for a `MedianPruner` that waits, so the two name two pruners"""
+    tuning_args = {
+        "direction": "minimize",
+        "backend": "optuna",
+        "n_trials": 2,
+        "prune_warmup_evals": 3,
+        "pruner": {"type": "PercentilePruner", "percentile": 25.0},
+    }
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    monkeypatch.setattr(tuner.trainer, "hyperparameter_search", unsearched)
+    with pytest.raises(ValueError, match="prune_warmup_evals"):
+        tuner.train()
+
+
+@pytest.mark.slow
+def test_a_real_search_samples_and_prunes_with_the_configured_optuna_objects(
+    processed, tmp_path, monkeypatch
+):
+    """
+    the study hf creates holds them, and the grid's one point, in a float's
+    range, which no other sampler would draw, is what the final model trains
+    with
+    """
+    studies = recorded_studies(monkeypatch)
+    tuning_args = {
+        "direction": "minimize",
+        "backend": "optuna",
+        "n_trials": 1,
+        "hp_space": {"weight_decay": {"type": "float", "low": 0.0, "high": 0.1}},
+        "sampler": {"type": "GridSampler", "search_space": {"weight_decay": [0.0625]}},
+        "pruner": {
+            "type": "PatientPruner",
+            "patience": 1,
+            "wrapped_pruner": {"type": "MedianPruner"},
+        },
+    }
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    tuner.train()
+    [study] = studies
+    assert type(study.sampler) is optuna.samplers.GridSampler
+    assert type(study.pruner) is optuna.pruners.PatientPruner
+    assert [trial.params for trial in study.trials] == [{"weight_decay": 0.0625}]
+    assert tuner.trainer.args.weight_decay == 0.0625
+    assert (tmp_path / "out" / "mdl-test-run" / "config.json").is_file()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "schedule, steps",
+    [
+        # two epochs, each evaluated at its end; without `eval_steps`, hf leaves
+        # `state.eval_steps` at its default of 500, so both, a few steps in,
+        # were reported as 0, and optuna kept the first alone
+        (
+            [
+                "training_args.eval_strategy=epoch",
+                "~training_args.eval_steps",
+                "training_args.num_train_epochs=2",
+                "~training_args.max_steps",
+                "training_args.per_device_train_batch_size=64",
+            ],
+            [1, 2],
+        ),
+        # five steps, evaluated every two and at the end, off that grid, where
+        # the global step over `eval_steps` gave 2 again, and optuna dropped it
+        (
+            [
+                "training_args.eval_strategy=steps",
+                "training_args.eval_steps=2",
+                "training_args.max_steps=5",
+            ],
+            [1, 2, 3],
+        ),
+    ],
+    ids=["epoch", "steps"],
+)
+def test_a_real_trial_reports_its_evaluations_to_optuna_by_number(
+    schedule, steps, processed, tmp_path, monkeypatch
+):
+    """the steps at which optuna's pruner compares trials"""
+    studies = recorded_studies(monkeypatch)
+    tuning_args = {
+        "direction": "minimize",
+        "backend": "optuna",
+        "n_trials": 1,
+        "hp_space": {"weight_decay": {"type": "categorical", "choices": [0.0]}},
+    }
+    tuner_with(processed, tmp_path, tuning_args, overrides=schedule).train()
+    [study] = studies
+    [trial] = study.trials
+    assert sorted(trial.intermediate_values) == steps
 
 
 @pytest.mark.parametrize("how", ["absent", "empty"])
@@ -324,7 +634,7 @@ def test_a_process_the_search_hands_no_trial_trains_the_one_shared_with_it(
 
     def receive(objects, src):  # as a process other than the first does
         broadcast.append((list(objects), src))
-        objects[0] = best
+        objects[0] = SearchEnded(best)
 
     monkeypatch.setattr(t.distributed, "broadcast_object_list", receive)
     monkeypatch.setattr(TrainingArguments, "world_size", property(lambda _: 2))
@@ -335,8 +645,100 @@ def test_a_process_the_search_hands_no_trial_trains_the_one_shared_with_it(
         lambda **_: trained_with.append(tuner.trainer.args.learning_rate),
     )
     tuner.train()
-    assert broadcast == [([None], 0)]
+    [([offered], src)] = broadcast
+    assert type(offered) is SearchEnded and offered.best_trial is None and src == 0
     assert trained_with == [3e-4]
+
+
+def as_process(monkeypatch, index: int) -> None:
+    """has `TrainingArguments` report process `index` of two under `torchrun`,
+    one that saves nothing"""
+    for name, value in {
+        "world_size": 2,
+        "process_index": index,
+        "parallel_mode": ParallelMode.DISTRIBUTED,
+        "should_save": False,
+    }.items():
+        monkeypatch.setattr(TrainingArguments, name, property(lambda _, v=value: v))
+
+
+def trained_by_hf(monkeypatch) -> list:
+    """the trials hf's own `Trainer.train` is handed from here on (None for the
+    model trained with the best), each trained to an objective of 1.0 at once"""
+    trained = []
+
+    def train(self, resume_from_checkpoint=None, trial=None, **kwargs):
+        trained.append(trial)
+        self.objective = 1.0
+
+    monkeypatch.setattr(transformers.Trainer, "train", train)
+    return trained
+
+
+def test_hfs_loop_in_another_process_ends_when_the_firsts_study_does(
+    processed, tmp_path, monkeypatch
+):
+    """
+    hf keeps each process but the first in a loop over `n_trials`, awaiting each
+    trial from the first, whose study a `GridSampler` (or a `timeout`) can end
+    sooner; the first then hands on its best trial, in a `SearchEnded`, which
+    arrived in place of a trial, with no `suggest_*` for the search space to
+    call. Now the process leaves the loop with it, and trains the model with it
+    """
+    tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 3}
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    as_process(monkeypatch, 1)
+    params = {"learning_rate": 2e-4, "gradient_accumulation_steps": 1}
+    first = optuna.trial.FixedTrial(params, 0)
+    best = BestRun(run_id="0", objective=1.0, hyperparameters=params)
+    handed = iter([first, SearchEnded(best)])  # as the first process sends them
+
+    def receive(objects, src):
+        objects[0] = next(handed)
+
+    monkeypatch.setattr(t.distributed, "broadcast_object_list", receive)
+    trained = trained_by_hf(monkeypatch)
+    tuner.train()
+    assert trained == [first, None]
+    assert next(handed, "nothing more") == "nothing more"
+    assert tuner.trainer.args.learning_rate == 2e-4
+    # unset, as hf unsets it after a search that returns: checkpoints taken with
+    # it set skip `store_flos`, a collective the first process would wait in alone
+    assert tuner.trainer.hp_search_backend is None
+
+
+def test_the_first_process_hands_the_others_its_best_trial_once_its_study_ends(
+    processed, tmp_path, monkeypatch
+):
+    """hf's own study, run as the first process, of a grid of one point, which
+    ends it after one of `n_trials`' three: that trial goes out for the others
+    to train, then the best trial, once, in a `SearchEnded`"""
+    tuning_args = {
+        "direction": "minimize",
+        "backend": "optuna",
+        "n_trials": 3,
+        "hp_space": {"weight_decay": {"type": "categorical", "choices": [0.0, 0.1]}},
+        "sampler": {"type": "GridSampler", "search_space": {"weight_decay": [0.1]}},
+    }
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    as_process(monkeypatch, 0)
+    sent = []
+    monkeypatch.setattr(
+        t.distributed,
+        "broadcast_object_list",
+        lambda objects, src: sent.extend(objects),
+    )
+    trained = trained_by_hf(monkeypatch)
+    tuner.train()
+    fixed, ended = sent
+    # what another process draws from the trial it's handed
+    assert Tuner.optuna_hp_space(fixed, tuning_args["hp_space"]) == {
+        "weight_decay": 0.1
+    }
+    assert type(ended) is SearchEnded
+    assert ended.best_trial.hyperparameters == {"weight_decay": 0.1}
+    assert len(trained) == 2 and trained[-1] is None
+    assert tuner.trainer.args.weight_decay == 0.1
 
 
 def test_tuning_verbosely_summarizes_the_tuned_model(processed, tmp_path, monkeypatch):
