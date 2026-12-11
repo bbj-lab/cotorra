@@ -7,11 +7,14 @@ import re
 import optuna
 import pytest
 import torch as t
+import transformers
 from helpers import base_training_cfg, default_cfg, write_cfg
 from omegaconf import OmegaConf
 from transformers import TrainingArguments
 from transformers.trainer_utils import BestRun
+from transformers.training_args import ParallelMode
 
+from cotorra.trainer import SearchEnded
 from cotorra.tuner import DEFAULT_HP_SPACE, Tuner, _PruneTrialCheckpoints
 
 
@@ -631,7 +634,7 @@ def test_a_process_the_search_hands_no_trial_trains_the_one_shared_with_it(
 
     def receive(objects, src):  # as a process other than the first does
         broadcast.append((list(objects), src))
-        objects[0] = best
+        objects[0] = SearchEnded(best)
 
     monkeypatch.setattr(t.distributed, "broadcast_object_list", receive)
     monkeypatch.setattr(TrainingArguments, "world_size", property(lambda _: 2))
@@ -642,8 +645,100 @@ def test_a_process_the_search_hands_no_trial_trains_the_one_shared_with_it(
         lambda **_: trained_with.append(tuner.trainer.args.learning_rate),
     )
     tuner.train()
-    assert broadcast == [([None], 0)]
+    [([offered], src)] = broadcast
+    assert type(offered) is SearchEnded and offered.best_trial is None and src == 0
     assert trained_with == [3e-4]
+
+
+def as_process(monkeypatch, index: int) -> None:
+    """has `TrainingArguments` report process `index` of two under `torchrun`,
+    one that saves nothing"""
+    for name, value in {
+        "world_size": 2,
+        "process_index": index,
+        "parallel_mode": ParallelMode.DISTRIBUTED,
+        "should_save": False,
+    }.items():
+        monkeypatch.setattr(TrainingArguments, name, property(lambda _, v=value: v))
+
+
+def trained_by_hf(monkeypatch) -> list:
+    """the trials hf's own `Trainer.train` is handed from here on (None for the
+    model trained with the best), each trained to an objective of 1.0 at once"""
+    trained = []
+
+    def train(self, resume_from_checkpoint=None, trial=None, **kwargs):
+        trained.append(trial)
+        self.objective = 1.0
+
+    monkeypatch.setattr(transformers.Trainer, "train", train)
+    return trained
+
+
+def test_hfs_loop_in_another_process_ends_when_the_firsts_study_does(
+    processed, tmp_path, monkeypatch
+):
+    """
+    hf keeps each process but the first in a loop over `n_trials`, awaiting each
+    trial from the first, whose study a `GridSampler` (or a `timeout`) can end
+    sooner; the first then hands on its best trial, in a `SearchEnded`, which
+    arrived in place of a trial, with no `suggest_*` for the search space to
+    call. Now the process leaves the loop with it, and trains the model with it
+    """
+    tuning_args = {"direction": "minimize", "backend": "optuna", "n_trials": 3}
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    as_process(monkeypatch, 1)
+    params = {"learning_rate": 2e-4, "gradient_accumulation_steps": 1}
+    first = optuna.trial.FixedTrial(params, 0)
+    best = BestRun(run_id="0", objective=1.0, hyperparameters=params)
+    handed = iter([first, SearchEnded(best)])  # as the first process sends them
+
+    def receive(objects, src):
+        objects[0] = next(handed)
+
+    monkeypatch.setattr(t.distributed, "broadcast_object_list", receive)
+    trained = trained_by_hf(monkeypatch)
+    tuner.train()
+    assert trained == [first, None]
+    assert next(handed, "nothing more") == "nothing more"
+    assert tuner.trainer.args.learning_rate == 2e-4
+    # unset, as hf unsets it after a search that returns: checkpoints taken with
+    # it set skip `store_flos`, a collective the first process would wait in alone
+    assert tuner.trainer.hp_search_backend is None
+
+
+def test_the_first_process_hands_the_others_its_best_trial_once_its_study_ends(
+    processed, tmp_path, monkeypatch
+):
+    """hf's own study, run as the first process, of a grid of one point, which
+    ends it after one of `n_trials`' three: that trial goes out for the others
+    to train, then the best trial, once, in a `SearchEnded`"""
+    tuning_args = {
+        "direction": "minimize",
+        "backend": "optuna",
+        "n_trials": 3,
+        "hp_space": {"weight_decay": {"type": "categorical", "choices": [0.0, 0.1]}},
+        "sampler": {"type": "GridSampler", "search_space": {"weight_decay": [0.1]}},
+    }
+    tuner = tuner_with(processed, tmp_path, tuning_args)
+    as_process(monkeypatch, 0)
+    sent = []
+    monkeypatch.setattr(
+        t.distributed,
+        "broadcast_object_list",
+        lambda objects, src: sent.extend(objects),
+    )
+    trained = trained_by_hf(monkeypatch)
+    tuner.train()
+    fixed, ended = sent
+    # what another process draws from the trial it's handed
+    assert Tuner.optuna_hp_space(fixed, tuning_args["hp_space"]) == {
+        "weight_decay": 0.1
+    }
+    assert type(ended) is SearchEnded
+    assert ended.best_trial.hyperparameters == {"weight_decay": 0.1}
+    assert len(trained) == 2 and trained[-1] is None
+    assert tuner.trainer.args.weight_decay == 0.1
 
 
 def test_tuning_verbosely_summarizes_the_tuned_model(processed, tmp_path, monkeypatch):

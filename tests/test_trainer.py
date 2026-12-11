@@ -14,11 +14,12 @@ import torch as t
 from helpers import TINY_MODEL_ARGS, base_training_cfg, default_cfg, write_cfg
 from omegaconf import OmegaConf
 from transformers import AutoModelForCausalLM, TrainingArguments
+from transformers.trainer_utils import BestRun
 
 import cotorra.trainer
 from cotorra.loader import Loader
 from cotorra.model import HEADS
-from cotorra.trainer import TokenBudgetBatches, Trainer, row_lengths
+from cotorra.trainer import SearchEnded, TokenBudgetBatches, Trainer, row_lengths
 from cotorra.tuner import Tuner
 
 
@@ -699,6 +700,17 @@ def test_training_outside_a_search_reports_its_step_uncounted(
     hf = built_trainer.trainer
     assert reports_to_hp_search(hf, monkeypatch, [(None, 20)]) == [(None, 20)]
     assert hf.reported_evals == 0
+
+
+def test_a_search_ended_in_place_of_a_trial_is_raised_rather_than_trained(
+    built_trainer,
+):
+    """as a process other than the first is handed the best trial, in a
+    `SearchEnded`, where hf's loop over `n_trials` awaits another trial"""
+    ended = SearchEnded(BestRun(run_id="0", objective=1.0, hyperparameters={}))
+    with pytest.raises(SearchEnded) as raised:
+        built_trainer.trainer.train(resume_from_checkpoint=None, trial=ended)
+    assert raised.value is ended
 
 
 def trainer_with(cfg: dict, processed, tmp_path, **kwargs) -> Trainer:

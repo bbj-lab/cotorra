@@ -85,6 +85,22 @@ def row_lengths(dataset: ds.Dataset) -> list[int]:
     )
 
 
+class SearchEnded(Exception):
+    """
+    the best trial of a hyperparameter search across processes (`torchrun`),
+    which hf runs in the first, as that process hands it to the others once its
+    study ends: those that have trained `n_trials` trials take it in
+    `Tuner.train`, but a study can end sooner (a `GridSampler`'s grid tried, a
+    `timeout`), with the others still in hf's loop over `n_trials`, awaiting
+    another trial; it arrives there in its place, and
+    `TrainerWithCustomLoss.train` raises it, taking them out of the loop
+    """
+
+    def __init__(self, best_trial: typing.Any = None) -> None:
+        super().__init__(best_trial)
+        self.best_trial = best_trial
+
+
 class TrainerWithCustomLoss(t_Trainer):
     def __init__(
         self,
@@ -330,6 +346,10 @@ class TrainerWithCustomLoss(t_Trainer):
         return dataloader
 
     def train(self, *args, **kwargs) -> TrainOutput:
+        # a `SearchEnded` sent in place of a trial, which hf's search passes by
+        # keyword, ends the search here
+        if isinstance(ended := kwargs.get("trial"), SearchEnded):
+            raise ended
         # a search's trials share this trainer, so one trial's last steps would
         # otherwise open the next one's first log
         self.reset_terms("train")

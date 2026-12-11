@@ -14,7 +14,7 @@ import torch as t
 from omegaconf import OmegaConf
 from transformers import TrainerCallback, TrainingArguments
 
-from cotorra.trainer import Trainer
+from cotorra.trainer import SearchEnded, Trainer
 
 # the search space when `tuning_args` sets no `hp_space`, as before it could
 DEFAULT_HP_SPACE = {
@@ -147,18 +147,30 @@ class Tuner(Trainer):
                 f"tuning_args.hp_space names {sorted(unknown)}, which aren't "
                 "`TrainingArguments` fields"
             )
-        best_trial = self.trainer.hyperparameter_search(
-            hp_space=functools.partial(self.optuna_hp_space, hp_space=hp_space),
-            compute_objective=self.compute_objective,
-            **tuning_args,
-        )
+        ended = None
+        try:
+            best_trial = self.trainer.hyperparameter_search(
+                hp_space=functools.partial(self.optuna_hp_space, hp_space=hp_space),
+                compute_objective=self.compute_objective,
+                **tuning_args,
+            )
+        except SearchEnded as e:  # handed to a process hf's loop still held
+            ended = e
+            # as hf's search, had it returned, would leave it: checkpoints taken
+            # with it set skip `store_flos`, a collective the first process would
+            # then wait in alone
+            self.trainer.hp_search_backend = None
         if self.trainer.args.world_size > 1:
             # across processes (`torchrun`), hf runs the study in the first,
             # which alone gets the best trial back, the others None; it passes
-            # the trial on, for every process to train the model with
-            shared = [best_trial]
-            t.distributed.broadcast_object_list(shared, src=0)
-            best_trial = shared[0]
+            # the trial on, for every process to train the model with, in a
+            # `SearchEnded`, which reaches any process still awaiting a trial
+            # where it awaits one, should the study have ended before `n_trials`
+            if ended is None:
+                shared = [SearchEnded(best_trial)]
+                t.distributed.broadcast_object_list(shared, src=0)
+                ended = shared[0]
+            best_trial = ended.best_trial
         for n, v in best_trial.hyperparameters.items():
             setattr(self.trainer.args, n, v)
         self.trainer.create_accelerator_and_postprocess()

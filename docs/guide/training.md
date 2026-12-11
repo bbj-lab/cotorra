@@ -262,8 +262,10 @@ others wait, and it alone saves the model and its configuration. With
 `training_args.save_on_each_node: true`, for nodes that share no filesystem, the
 first process on each node does both. `cotorra tune` runs its Optuna study in the
 first process, and every process trains each trial. Trials aren't pruned across
-processes, so each one runs to the end. `packing: pad` doesn't yet train across
-processes (see [Packing records](packing.md)).
+processes, so each one runs to the end. A study that ends before `n_trials` (a
+`GridSampler` with fewer points, or a `timeout`) ends the search in every
+process. `packing: pad` doesn't yet train across processes (see
+[Packing records](packing.md)).
 
 ## Outputs
 
