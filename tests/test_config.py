@@ -13,6 +13,7 @@ import json
 import re
 import types
 
+import optuna
 import pytest
 import torch as t
 from helpers import base_training_cfg, default_cfg, write_cfg
@@ -24,6 +25,7 @@ from cotorra.configurable import Configurable
 from cotorra.logger import Logger
 from cotorra.model import CotorraForCausalLM, TntMixtureHead, TteHead, head_options
 from cotorra.trainer import Trainer
+from cotorra.tuner import Tuner
 
 PACKAGED = {name: default_cfg("cotorra", name) for name in ("training", "extraction")}
 PACKAGED["scoring"] = default_cfg("cotorra", "scoring")
@@ -315,3 +317,27 @@ def test_each_commented_training_arg_is_valid_once_uncommented(key, tmp_path):
         output_dir=str(tmp_path), **shipped | {key: COMMENTED[key]}
     )
     assert getattr(args, key) == COMMENTED[key]
+
+
+# the sampler and pruner blocks `tuning_args` ships commented out, their keys
+# commented under them
+TUNING_BLOCKS = r"^(  )# ((?:sampler|pruner):|  \w+: .*)$"
+
+
+def test_uncommented_the_tuning_blocks_seed_the_sampler_and_prune_by_hyperband():
+    """optuna's default sampler, seeded, and the hyperband pruner in place of
+    its default -- and nothing else changes"""
+    cfg = uncommented(TUNING_BLOCKS)
+    tuning = cfg.pop("tuning_args")
+    blocks = {kind: tuning.pop(kind) for kind in ("sampler", "pruner")}
+    assert tuning == PACKAGED["training"]["tuning_args"]
+    assert cfg == {k: v for k, v in PACKAGED["training"].items() if k != "tuning_args"}
+    assert blocks == {
+        "sampler": {"type": "TPESampler", "seed": 42},
+        "pruner": {"type": "HyperbandPruner", "min_resource": 2},
+    }
+    sampler = Tuner.optuna_object("sampler", blocks["sampler"])
+    pruner = Tuner.optuna_object("pruner", blocks["pruner"])
+    assert type(sampler) is optuna.samplers.TPESampler
+    assert type(pruner) is optuna.pruners.HyperbandPruner
+    assert pruner._min_resource == 2

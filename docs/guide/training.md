@@ -169,13 +169,51 @@ that specifies:
 
 - **tuning_args**: Arguments passed to HuggingFace's
   [`hyperparameter_search`](https://huggingface.co/docs/transformers/hpo_train?backends=Optuna)
-  when `cotorra tune` is called.
+  when `cotorra tune` is called. Keys not described below reach Optuna as they
+  are, such as `timeout` for `study.optimize`, or `storage`, `study_name`, and
+  `load_if_exists` for `optuna.create_study`.
     - **hp_space**: The search space, a block per `training_args` field to tune.
       Its `type` (`float`, `int` or `categorical`) picks Optuna's
       `trial.suggest_<type>`, and its other keys are that method's arguments
       (`low`, `high`, `step`, `log`; `choices` for `categorical`). Without it,
       the search covers `learning_rate` (1e-4 to 5e-4, log-scaled) and
       `gradient_accumulation_steps` (1 to 3).
+    - **sampler** _(optional)_: The sampler that picks each trial's
+      hyperparameters, in place of Optuna's default, `TPESampler`. Its `type`
+      names a class of
+      [`optuna.samplers`](https://optuna.readthedocs.io/en/stable/reference/samplers/index.html),
+      and its other keys are that class's arguments. A `GridSampler`'s
+      `search_space` lists the values to try for each field `hp_space` names, and
+      the search ends once it has tried every combination.
+    - **pruner** _(optional)_: The pruner that stops unpromising trials early, in
+      place of Optuna's default, `MedianPruner`, named by a class of
+      [`optuna.pruners`](https://optuna.readthedocs.io/en/stable/reference/pruners.html)
+      as `sampler` is. With `eval_strategy: steps`, as shipped, a trial reports
+      its eval loss at each evaluation, as step 1, 2, and so on, so a pruner's
+      steps (`n_warmup_steps`, `min_resource`) count evaluations. Trials aren't
+      pruned across processes (see [Across GPUs](#across-gpus)).
+    - **prune_warmup_evals** _(optional)_: Stands for
+      `pruner: {type: MedianPruner, n_warmup_steps: <n>}`, Optuna's default
+      pruner, which then never prunes a trial before its `n`th evaluation. It
+      can't be combined with `pruner`.
+
+    A key of `sampler` or `pruner` holding a block with a `type` of its own is
+    built likewise, as `PatientPruner`'s `wrapped_pruner` is below. This seeds
+    the default sampler, and lets the median pruner stop a trial only once the
+    trial's eval loss has stopped improving:
+
+    ```yaml
+    tuning_args:
+        sampler:
+            type: TPESampler
+            seed: !!int 42
+        pruner:
+            type: PatientPruner
+            patience: !!int 2
+            wrapped_pruner:
+                type: MedianPruner
+    ```
+
 - **prune_trial_checkpoints** _(optional)_: Deletes each trial's checkpoints
   (`run-*/checkpoint-*` under `--output-home`) as the trial ends, when
   `cotorra tune` is called (default: `false`). The model it saves is trained

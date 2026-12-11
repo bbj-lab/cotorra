@@ -57,8 +57,10 @@ in Weights & Biases, and `train()` can resume from the latest checkpoint.
 `Tuner` extends [`Trainer`](#trainer) to run an [Optuna](https://optuna.org)
 hyperparameter search (over the `training_args` fields `tuning_args.hp_space`
 names, by default learning rate and gradient-accumulation steps) before the final
-training run. The best trial's hyperparameters are copied back onto the trainer,
-the model is retrained with them, and the weights and configuration are saved as
-usual.
+training run. Its sampler and pruner are Optuna's defaults unless
+`tuning_args.sampler` or `tuning_args.pruner` names another (see the
+[user guide](../guide/training.md)). The best trial's hyperparameters are copied
+back onto the trainer, the model is retrained with them, and the weights and
+configuration are saved as usual.
 
 ::: cotorra.tuner.Tuner
