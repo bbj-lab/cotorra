@@ -347,7 +347,7 @@ def generative_score(
     overrides: Overrides = None,
 ) -> None:
     """
-    Generate SCORE/REACH metrics from a trained model and save them to parquet.
+    Generate SCOPE/REACH metrics from a trained model and save them to parquet.
     """
     with console.status("[bold green]Generative scoring on held-out data..."):
         t0 = time.perf_counter()

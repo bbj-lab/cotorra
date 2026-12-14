@@ -196,7 +196,7 @@ Each command's `--help`:
 ```
  Usage: cotorra generative-score [OPTIONS] [overrides]...
 
- Generate SCORE/REACH metrics from a trained model and save them to
+ Generate SCOPE/REACH metrics from a trained model and save them to
  parquet.
 
 ╭─ Arguments ─────────────────────────────────────────────────────────────╮

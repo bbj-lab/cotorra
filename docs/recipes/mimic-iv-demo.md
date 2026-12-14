@@ -291,7 +291,7 @@ with `--verbose` logs the same intervals as step 4, for each of the three.
 - The shipped configs number positions by time as well as by token. To train that
   way, leave `'~time_based_rope'` out of steps 2 and 3 both; step 6 then runs the
   model on positions it never saw.
-- A third baseline, the LightGBM baseline of Steinberg, Ahmed & Wornow (see
+- A third baseline, the LightGBM baseline of Steinberg, Ahmed & Wornow[^4] (see
   [Baseline scoring](../guide/scoring/baselines.md)), takes about 2 minutes:
 
     ```sh
@@ -318,17 +318,24 @@ with `--verbose` logs the same intervals as step 4, for each of the three.
   Hugging Face and Weights & Biases logins that step 2 avoided.
 
 [^1]:
-    A. Johnson, L. Bulgarelli, T. Pollard, S. Horng, L. A. Celi, & R. Mark,
-    [MIMIC-IV Clinical Database Demo (version 2.2)](https://doi.org/10.13026/dp1f-ex47),
-    PhysioNet (2023), RRID:SCR_007345
+    Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R.
+    (2023). _MIMIC-IV Clinical Database Demo_ (Version 2.2) \[Data set\].
+    PhysioNet. RRID:SCR_007345. <https://doi.org/10.13026/dp1f-ex47>
 
 [^2]:
-    L. Solo, M. McDermott, W. Parker, B. Ramadan, M. Burkhart, & B.
-    Beaulieu-Jones, Efficient generative prediction for EHR foundation models:
-    the SCOPE and REACH estimators,
-    [arXiv:2602.03730](https://doi.org/10.48550/arXiv.2602.03730)
+    Solo, L., McDermott, M. B. A., Parker, W. F., Ramadan, B., Burkhart, M. C., &
+    Beaulieu-Jones, B. K. (2026). _Efficient generative prediction for EHR
+    foundation models: The SCOPE and REACH estimators_. arXiv:2602.03730.
+    <https://doi.org/10.48550/arXiv.2602.03730>
 
 [^3]:
-    M. Burkhart, B. Ramadan, L. Solo, W. Parker, & B. Beaulieu-Jones,
-    [Quantifying surprise in clinical care: Detecting highly informative events in electronic health records with foundation models](https://doi.org/10.1142/9789819824755_0013),
-    Pacific Symposium on Biocomputing 31 (2026), 173–188
+    Burkhart, M. C., Ramadan, B., Solo, L., Parker, W. F., & Beaulieu-Jones, B.
+    K. (2026). Quantifying surprise in clinical care: Detecting highly
+    informative events in electronic health records with foundation models. _Pac.
+    Symp. Biocomput._, _31_, 173–188.
+    <https://doi.org/10.1142/9789819824755_0013>
+
+[^4]:
+    Steinberg, E., Ahmed, H., & Wornow, M. (2026). A simple LightGBM baseline
+    beats most deep learning methods for structured EHR prediction. _Mach. Learn.
+    Health (to appear)_. <https://openreview.net/forum?id=aC4vidBsiC>

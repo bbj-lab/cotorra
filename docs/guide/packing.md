@@ -24,14 +24,13 @@ in one of three ways:
 - `packing: concat`, the default, joins the shuffled records end to end and cuts
   the result every `max_seq_len` tokens. Records straddle rows, and the last,
   partial row is dropped.
-- `packing: bfd` packs the records whole, by best-fit decreasing
-  ([Ding et al., 2024](https://arxiv.org/abs/2404.10830)). A record is split only
-  when it's longer than `max_seq_len`, into chunks of at most that length. Each
-  chunk, longest first, goes into the row with the least room left that still
-  fits it. Nothing is dropped: the room left over is padded instead, and the
-  padding is never a target, for next-token prediction or for a secondary head.
-  With `n_epochs` above 1, each epoch is packed apart, so that no row holds a
-  record twice, where the later copy could attend to the earlier one.
+- `packing: bfd` packs the records whole, by best-fit decreasing.[^1] A record is
+  split only when it's longer than `max_seq_len`, into chunks of at most that
+  length. Each chunk, longest first, goes into the row with the least room left
+  that still fits it. Nothing is dropped: the room left over is padded instead,
+  and the padding is never a target, for next-token prediction or for a secondary
+  head. With `n_epochs` above 1, each epoch is packed apart, so that no row holds
+  a record twice, where the later copy could attend to the earlier one.
 - `packing: pad` gives each record a row of its own. A record is split only when
   it's longer than `max_seq_len`, into chunks of at most that length, each a row
   of its own. The rows keep their own lengths, and each batch is padded to its
@@ -146,3 +145,8 @@ A few things to know:
   time-based position ids as several sequences, splitting attention wherever they
   jump, and a row over half of `tokens_per_batch` takes a batch alone, as can the
   longest rows of an epoch's last batch. Use `sdpa` (the default) or `eager`.
+
+[^1]:
+    Ding, H., Wang, Z., Paolini, G., Kumar, V., Deoras, A., Roth, D., & Soatto,
+    S. (2024). Fewer truncations improve language modeling. _Int. Conf. Mach.
+    Learn._ <https://doi.org/10.48550/arXiv.2404.10830>

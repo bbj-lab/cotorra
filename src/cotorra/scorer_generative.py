@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 """
-use @lukesolo-ml's implementation of SCORE and REACH to make generative predictions
+use @lukesolo-ml's implementation of SCOPE and REACH to make generative predictions
 """
 
 import asyncio

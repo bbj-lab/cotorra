@@ -117,7 +117,7 @@ generative scoring reads the rest of `scoring.yaml`:
   each target token.
 
 [^1]:
-    L. Solo, M. McDermott, W. Parker, B. Ramadan, M. Burkhart, & B.
-    Beaulieu-Jones, Efficient generative prediction for EHR foundation models:
-    the SCOPE and REACH estimators,
-    [arXiv:2602.03730](https://doi.org/10.48550/arXiv.2602.03730)
+    Solo, L., McDermott, M. B. A., Parker, W. F., Ramadan, B., Burkhart, M. C., &
+    Beaulieu-Jones, B. K. (2026). _Efficient generative prediction for EHR
+    foundation models: The SCOPE and REACH estimators_. arXiv:2602.03730.
+    <https://doi.org/10.48550/arXiv.2602.03730>

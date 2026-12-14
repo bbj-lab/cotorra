@@ -42,12 +42,11 @@ score is NaN, with a warning, and `--verbose` passes over it.
 
 LightGBM and XGBoost take the classification defaults that Holzmüller, Grinsztajn
 and Steinwart tuned across one benchmark of tabular datasets and checked on
-another ([Better by Default, NeurIPS 2024](https://arxiv.org/abs/2407.04491)):
-for LightGBM, a learning rate of 0.04, 50 leaves, at least 40 rows in a leaf and
-75% of the rows bagged for each tree; for XGBoost, a learning rate of 0.08, a
-depth of 6 and 65% of the rows. Each fits up to 1,000 rounds, stopping once the
-tuning split's log loss hasn't improved for 300, and predicts from its best
-round, so a rare outcome isn't fit until its scores are noise.
+another:[^1] for LightGBM, a learning rate of 0.04, 50 leaves, at least 40 rows
+in a leaf and 75% of the rows bagged for each tree; for XGBoost, a learning rate
+of 0.08, a depth of 6 and 65% of the rows. Each fits up to 1,000 rounds, stopping
+once the tuning split's log loss hasn't improved for 300, and predicts from its
+best round, so a rare outcome isn't fit until its scores are noise.
 
 ## Transfer
 
@@ -80,3 +79,9 @@ what differs is whose labels the estimator is fit on:
 
 - `scores-rep-based-<model_name>.parquet` — held-out scores, with a
   `<TOKEN>_rep_score` column for each target token.
+
+[^1]:
+    Holzmüller, D., Grinsztajn, L., & Steinwart, I. (2024). Better by default:
+    Strong pre-tuned MLPs and boosted trees on tabular data. _Adv. Neur. Inf.
+    Process. Syst._, _37_, 26577–26658.
+    <https://doi.org/10.48550/arXiv.2407.04491>

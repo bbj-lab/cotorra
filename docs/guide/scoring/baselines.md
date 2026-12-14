@@ -41,10 +41,7 @@ holds), and scores the held-out split's. `--baseline` picks the features:
   for every other code (an order, a device, a transfer, a demographic, an
   assessment's text result, fused to its code as cocoa's tokenizer fuses them),
   how many times it comes up. A code a past lacks is missing.
-- `lightgbm-ehr`: the LightGBM baseline of Steinberg, Ahmed & Wornow, _A Simple
-  LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
-  Prediction_ (ML4H 2026;
-  [KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
+- `lightgbm-ehr`: the LightGBM baseline of Steinberg, Ahmed & Wornow,[^1]
   reimplemented from its documented protocol on the same `meds.parquet` rows and
   codes as `tsfresh`. Each code with a value gets ten statistics (count, mean,
   standard deviation, minimum, maximum, median, latest value, latest minus first,
@@ -116,3 +113,8 @@ changed, extracts again, and saves over them. A copy kept with its times
   each split's features, a row for each row of its inference table and a column
   for each feature, and the manifest of their names and what they were extracted
   from.
+
+[^1]:
+    Steinberg, E., Ahmed, H., & Wornow, M. (2026). A simple LightGBM baseline
+    beats most deep learning methods for structured EHR prediction. _Mach. Learn.
+    Health (to appear)_. <https://openreview.net/forum?id=aC4vidBsiC>

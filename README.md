@@ -101,39 +101,40 @@ request.
 <!-- --8<-- [start:references] -->
 
 [^1]:
-    L. Gersony, "The Quiet Victory of Chicago’s Monk Parakeets," _The Chicago
-    Maroon_, 23 January 2022,
-    [https://chicagomaroon.com/28830/grey-city/quiet-protest-chicagos-monk-parakeets/](https://chicagomaroon.com/28830/grey-city/quiet-protest-chicagos-monk-parakeets/)
+    Gersony, L. (2022, January 23). The quiet victory of Chicago’s Monk
+    parakeets. _The Chicago Maroon_.
+    <https://chicagomaroon.com/28830/grey-city/quiet-protest-chicagos-monk-parakeets/>
 
 [^2]:
-    M. Burkhart, B. Ramadan, Z. Liao, K. Chhikara, J. Rojas, W. Parker, & B.
-    Beaulieu-Jones, Foundation models for electronic health records:
-    representation dynamics and transferability,
-    [arXiv:2504.10422](https://doi.org/10.48550/arXiv.2504.10422)
+    Burkhart, M. C., Ramadan, B., Liao, Z., Chhikara, K., Rojas, J. C., Parker,
+    W. F., & Beaulieu-Jones, B. K. (2025). _Foundation models for electronic
+    health records: Representation dynamics and transferability_.
+    arXiv:2504.10422. <https://doi.org/10.48550/arXiv.2504.10422>
 
 [^3]:
-    M. Burkhart, B. Ramadan, L. Solo, W. Parker, & B. Beaulieu-Jones,
-    [Quantifying surprise in clinical care: Detecting highly informative events in electronic health records with foundation models](https://doi.org/10.1142/9789819824755_0013),
-    Pacific Symposium on Biocomputing 31 (2026), 173–188
+    Burkhart, M. C., Ramadan, B., Solo, L., Parker, W. F., & Beaulieu-Jones, B.
+    K. (2026). Quantifying surprise in clinical care: Detecting highly
+    informative events in electronic health records with foundation models. _Pac.
+    Symp. Biocomput._, _31_, 173–188.
+    <https://doi.org/10.1142/9789819824755_0013>
 
 [^4]:
-    L. Solo, M. McDermott, W. Parker, B. Ramadan, M. Burkhart, & B.
-    Beaulieu-Jones, Efficient generative prediction for EHR foundation models:
-    the SCOPE and REACH estimators,
-    [arXiv:2602.03730](https://doi.org/10.48550/arXiv.2602.03730)
+    Solo, L., McDermott, M. B. A., Parker, W. F., Ramadan, B., Burkhart, M. C., &
+    Beaulieu-Jones, B. K. (2026). _Efficient generative prediction for EHR
+    foundation models: The SCOPE and REACH estimators_. arXiv:2602.03730.
+    <https://doi.org/10.48550/arXiv.2602.03730>
 
 [^5]:
-    I. Lee, L. Solo, M. Burkhart, B. Ramadan, W. Parker, & B. Beaulieu-Jones,
-    Representation before training: a fixed-budget benchmark for generative
-    medical event models,
-    [arXiv:2604.16775](https://doi.org/10.48550/arXiv.2604.16775), _to appear in
-    ML4H 2026_
+    Lee, I., Solo, L., Burkhart, M. C., Ramadan, B., Parker, W. F., &
+    Beaulieu-Jones, B. K. (2026). Representation before training: A fixed-budget
+    benchmark for generative medical event models. _Mach. Learn. Health (to
+    appear)_. <https://doi.org/10.48550/arXiv.2604.16775>
 
 [^6]:
-    M. Burkhart, L. Solo, I. Lee, S. Charles, Z. Liao, K. Chhikara, D. Therese,
-    W.-T. Liao, C. Gao, W. Parker, & B. Beaulieu-Jones, Federated generative
-    event models for tokenized electronic health records,
-    [arXiv:2608.02939](https://doi.org/10.48550/arXiv.2608.02939)
+    Burkhart, M. C., Solo, L., Lee, I., Charles, S., Liao, Z., Chhikara, K.,
+    Therese, D., Liao, W.-T., Gao, C. A., Parker, W. F., & Beaulieu-Jones, B. K.
+    (2026). _Federated generative event models for tokenized electronic health
+    records_. arXiv:2608.02939. <https://doi.org/10.48550/arXiv.2608.02939>
 
 <!-- --8<-- [end:references] -->
 

@@ -92,7 +92,7 @@ plain string on the CLI or in configuration.
 
 `GenerativeScorer` predicts outcomes by _generating_ them. Using the
 [`quick_sco_re`](https://pypi.org/project/quick-sco-re/) implementation of the
-SCORE and REACH algorithms, it autoregressively samples many possible
+SCOPE and REACH algorithms, it autoregressively samples many possible
 continuations of each timeline and estimates the probability that a target
 outcome token occurs. For every outcome it reports three Monte-Carlo estimates —
 a raw occurrence score (`mc`), a SCOPE score, and a REACH score — computed only
@@ -156,24 +156,23 @@ an indicator of its absence, then scales each feature by its largest magnitude.
 
 ## `LightGBMEHRScorer`
 
-`LightGBMEHRScorer` is the LightGBM baseline of Steinberg, Ahmed & Wornow, _A
-Simple LightGBM Baseline Beats Most Deep Learning Methods for Structured EHR
-Prediction_ (ML4H 2026;
-[KineticSystems/lightgbm-ehr-baseline](https://github.com/KineticSystems/lightgbm-ehr-baseline)),
-reimplemented from its documented protocol (the original's code carries no
-license, so none of it is copied) on the same past `meds.parquet` rows and codes
-as [`TsfreshScorer`](#tsfreshscorer). [`ehr_events`](#ehr_events) reads them into
-events timed back from the threshold, [`ehr_features`](#ehr_features) summarizes
-each code over the whole past (`summary`) or its earlier and recent parts too
-(`visit_halves`), and [`search`](#search) draws each outcome's representation and
-LightGBM parameters at random, averaging the best five trials on the logit scale
-([`logit_mean`](#logit_mean)). Where the original keeps sparse matrices, zero
-shifted out of the way of LightGBM's zero-as-missing, these are dense, missing as
-a nan, which LightGBM reads alike. Its `save_all` saves each outcome's ensemble
-beside the scores, which [`load_ensemble`](#load_ensemble) reads back and
-[`predict`](#predict) scores with. Its `ensemble.json` holds what builds the
-features the ensemble was fit on, so it scores other timelines (an inference
-table, and the `meds.parquet` it was cut from) as it scored the held-out split:
+`LightGBMEHRScorer` is the LightGBM baseline of Steinberg, Ahmed & Wornow,[^1]
+reimplemented from its documented protocol (the
+[original's code](https://github.com/KineticSystems/lightgbm-ehr-baseline)
+carries no license, so none of it is copied) on the same past `meds.parquet` rows
+and codes as [`TsfreshScorer`](#tsfreshscorer). [`ehr_events`](#ehr_events) reads
+them into events timed back from the threshold, [`ehr_features`](#ehr_features)
+summarizes each code over the whole past (`summary`) or its earlier and recent
+parts too (`visit_halves`), and [`search`](#search) draws each outcome's
+representation and LightGBM parameters at random, averaging the best five trials
+on the logit scale ([`logit_mean`](#logit_mean)). Where the original keeps sparse
+matrices, zero shifted out of the way of LightGBM's zero-as-missing, these are
+dense, missing as a nan, which LightGBM reads alike. Its `save_all` saves each
+outcome's ensemble beside the scores, which [`load_ensemble`](#load_ensemble)
+reads back and [`predict`](#predict) scores with. Its `ensemble.json` holds what
+builds the features the ensemble was fit on, so it scores other timelines (an
+inference table, and the `meds.parquet` it was cut from) as it scored the
+held-out split:
 
 ```python
 import polars as pl
@@ -259,9 +258,8 @@ default), logistic regression, and XGBoost, under the names
 [`RepBasedScorer`](#repbasedscorer) and the [baselines](#baselinescorer) build
 LightGBM and XGBoost from [`lightgbm`](#lightgbm) and [`xgboost`](#xgboost): the
 classification defaults that Holzmüller, Grinsztajn & Steinwart tuned across one
-benchmark of tabular datasets and checked on another
-([Better by Default, NeurIPS 2024](https://arxiv.org/abs/2407.04491)). When any
-of the tuning split's rows is scored, they hand the booster's `fit`
+benchmark of tabular datasets and checked on another.[^2] When any of the tuning
+split's rows is scored, they hand the booster's `fit`
 [`fit_kwargs`](#fit_kwargs), so that it stops early on that split's log loss and
 predicts from its best round; otherwise it fits all 1,000 rounds.
 [`LightGBMEHRScorer`](#lightgbmehrscorer) searches LightGBM's parameters instead.
@@ -297,3 +295,14 @@ The functions the baselines build their features with.
 ### `tsfresh_features`
 
 ::: cotorra.baselines.tsfresh_features
+
+[^1]:
+    Steinberg, E., Ahmed, H., & Wornow, M. (2026). A simple LightGBM baseline
+    beats most deep learning methods for structured EHR prediction. _Mach. Learn.
+    Health (to appear)_. <https://openreview.net/forum?id=aC4vidBsiC>
+
+[^2]:
+    Holzmüller, D., Grinsztajn, L., & Steinwart, I. (2024). Better by default:
+    Strong pre-tuned MLPs and boosted trees on tabular data. _Adv. Neur. Inf.
+    Process. Syst._, _37_, 26577–26658.
+    <https://doi.org/10.48550/arXiv.2407.04491>
