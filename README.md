@@ -123,7 +123,7 @@ request.
     Beaulieu-Jones, B. K. (2027). Efficient generative prediction for EHR
     foundation models: The SCOPE and REACH estimators. _Int. Conf. Learn.
     Represent. (ICLR)_
-    <https://openreview.net/forum?id=I375E7ynDc&referrer=%5BAuthor%20Console%5D(%2Fgroup%3Fid%3DICLR.cc%2F2027%2FConference%2FAuthors%23your-submissions)>
+    <https://openreview.net/forum?id=I375E7ynDc>
 
 [^5]:
     Lee, I., Solo, L., Burkhart, M. C., Ramadan, B., Parker, W. F., &
