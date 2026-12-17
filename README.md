@@ -120,15 +120,16 @@ request.
 
 [^4]:
     Solo, L., McDermott, M. B. A., Parker, W. F., Ramadan, B., Burkhart, M. C., &
-    Beaulieu-Jones, B. K. (2026). _Efficient generative prediction for EHR
-    foundation models: The SCOPE and REACH estimators_. arXiv:2602.03730.
-    <https://doi.org/10.48550/arXiv.2602.03730>
+    Beaulieu-Jones, B. K. (2027). Efficient generative prediction for EHR
+    foundation models: The SCOPE and REACH estimators. _Int. Conf. Learn.
+    Represent. (ICLR)_
+    <https://openreview.net/forum?id=I375E7ynDc&referrer=%5BAuthor%20Console%5D(%2Fgroup%3Fid%3DICLR.cc%2F2027%2FConference%2FAuthors%23your-submissions)>
 
 [^5]:
     Lee, I., Solo, L., Burkhart, M. C., Ramadan, B., Parker, W. F., &
     Beaulieu-Jones, B. K. (2026). Representation before training: A fixed-budget
-    benchmark for generative medical event models. _Mach. Learn. Health (to
-    appear)_. <https://doi.org/10.48550/arXiv.2604.16775>
+    benchmark for generative medical event models. _Mach. Learn. Health (ML4H)_
+    <https://doi.org/10.48550/arXiv.2604.16775>
 
 [^6]:
     Burkhart, M. C., Solo, L., Lee, I., Charles, S., Liao, Z., Chhikara, K.,
